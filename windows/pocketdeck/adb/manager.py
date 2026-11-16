@@ -119,6 +119,7 @@ def find_bundled_apk() -> Path | None:
     repo_root = Path(__file__).resolve().parents[3]
     candidates.extend(
         [
+            repo_root / "dist-apk" / "PocketDeck-release.apk",
             repo_root / "dist-apk" / "PocketDeck-debug.apk",
             repo_root / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk",
         ]

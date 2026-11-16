@@ -214,6 +214,7 @@ fun SettingsTab() {
     var bitrate by rememberSaveable(current.bitrateMbps) { mutableIntStateOf(current.bitrateMbps) }
     var fps by rememberSaveable(current.fps) { mutableIntStateOf(current.fps) }
     var shareAudio by rememberSaveable(current.shareInternalAudio) { mutableStateOf(current.shareInternalAudio) }
+    var airPlayHevc by rememberSaveable(current.airPlayHevc) { mutableStateOf(current.airPlayHevc) }
 
     Column(
         modifier = Modifier
@@ -285,6 +286,18 @@ fun SettingsTab() {
                     Switch(checked = shareAudio, onCheckedChange = { shareAudio = it })
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AirPlay H.265 / 4K (thử nghiệm)", style = MaterialTheme.typography.bodyMedium)
+                        Text("Tắt rồi bật lại đầu nhận AirPlay để áp dụng", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    Switch(checked = airPlayHevc, onCheckedChange = { airPlayHevc = it })
+                }
+
                 Button(
                     onClick = {
                         PocketDeckEngine.updateSettings(
@@ -294,6 +307,7 @@ fun SettingsTab() {
                             bitrateMbps = bitrate,
                             fps = fps,
                             shareInternalAudio = shareAudio,
+                            airPlayHevc = airPlayHevc,
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -342,7 +356,7 @@ fun SettingsTab() {
 
                 HorizontalDivider(color = SlateBorder)
                 Text(
-                    text = "PocketDeck v1.0.0 (Android & Windows) • Giao thức DeckLink v1 AES-256-GCM + AirPlay RTSP • Giấy phép nguồn mở GPL-3.0",
+                    text = "PocketDeck v${com.pocketdeck.android.BuildConfig.VERSION_NAME} (Android & Windows) • Giao thức DeckLink v1 AES-256-GCM + AirPlay RTSP • Giấy phép nguồn mở GPL-3.0",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )

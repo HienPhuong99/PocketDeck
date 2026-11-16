@@ -60,6 +60,7 @@ data class AppSettingsState(
     val bitrateMbps: Int = 4,
     val fps: Int = 60,
     val shareInternalAudio: Boolean = true,
+    val airPlayHevc: Boolean = false,
     val hostPort: Int = 7200,
     val lanIps: List<String> = emptyList(),
 ) {
@@ -178,6 +179,7 @@ object PocketDeckEngine {
         val bitrate = prefs.getInt("bitrate_mbps", 4)
         val fps = prefs.getInt("fps", 60)
         val shareAudio = prefs.getBoolean("share_audio", true)
+        val airPlayHevc = prefs.getBoolean("airplay_hevc", false)
 
         val (identity, seedHex) = AirPlayServerIdentity.fromHexOrGenerate(prefs.getString("airplay_seed", null))
         prefs.edit().putString("airplay_seed", seedHex).apply()
@@ -192,6 +194,7 @@ object PocketDeckEngine {
             bitrateMbps = bitrate,
             fps = fps,
             shareInternalAudio = shareAudio,
+            airPlayHevc = airPlayHevc,
             lanIps = localIpv4Addresses(),
         )
 
@@ -279,6 +282,7 @@ object PocketDeckEngine {
         bitrateMbps: Int = _settings.value.bitrateMbps,
         fps: Int = _settings.value.fps,
         shareInternalAudio: Boolean = _settings.value.shareInternalAudio,
+        airPlayHevc: Boolean = _settings.value.airPlayHevc,
     ) {
         val cleanName = deviceName.trim().ifEmpty { "Android PocketDeck" }
         val cleanFixed = fixedPassword.trim()
@@ -289,6 +293,7 @@ object PocketDeckEngine {
             .putInt("bitrate_mbps", bitrateMbps)
             .putInt("fps", fps)
             .putBoolean("share_audio", shareInternalAudio)
+            .putBoolean("airplay_hevc", airPlayHevc)
             .apply()
 
         _settings.update {
@@ -299,6 +304,7 @@ object PocketDeckEngine {
                 bitrateMbps = bitrateMbps,
                 fps = fps,
                 shareInternalAudio = shareInternalAudio,
+                airPlayHevc = airPlayHevc,
             )
         }
         hostServer?.deviceName = cleanName
@@ -613,9 +619,10 @@ object PocketDeckEngine {
         val cfg = AirPlayConfig(
             receiverName = st.deviceName,
             deviceId = macLike,
-            maxWidth = 1920,
-            maxHeight = 1080,
+            maxWidth = if (st.airPlayHevc) 3840 else 1920,
+            maxHeight = if (st.airPlayHevc) 2160 else 1080,
             maxFps = st.fps,
+            enableHevc = st.airPlayHevc,
         )
         val rx = AirPlayReceiver(
             identity = airPlayIdentity,
@@ -628,6 +635,10 @@ object PocketDeckEngine {
 
                 override fun onVideoFormat(width: Int, height: Int) {
                     _airPlay.update { it.copy(videoWidth = width, videoHeight = height) }
+                }
+
+                override fun onVideoCodec(isHevc: Boolean) {
+                    airPlayVideoDecoder.setCodec(isHevc)
                 }
 
                 override fun onVideoAnnexB(annexB: ByteArray, isCodecConfig: Boolean) {

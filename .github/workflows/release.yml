@@ -1,0 +1,138 @@
+name: PocketDeck Release
+
+# Push a tag such as v1.1.0 to build the signed APK + standalone Windows bundle
+# and publish them as a GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Android APK (release-signed when keystore secrets exist)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "gradle"
+
+      - name: Restore release keystore from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.POCKETDECK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p android/keystore
+            echo "$KEYSTORE_B64" | base64 -d > android/keystore/pocketdeck-release.jks
+            echo "POCKETDECK_KEYSTORE_FILE=keystore/pocketdeck-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::POCKETDECK_KEYSTORE_BASE64 is not set - publishing a debug-signed APK instead."
+          fi
+
+      - name: Test & build APK
+        working-directory: android
+        env:
+          POCKETDECK_KEYSTORE_PASSWORD: ${{ secrets.POCKETDECK_KEYSTORE_PASSWORD }}
+          POCKETDECK_KEY_ALIAS: ${{ secrets.POCKETDECK_KEY_ALIAS }}
+          POCKETDECK_KEY_PASSWORD: ${{ secrets.POCKETDECK_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest assembleRelease assembleDebug --no-daemon
+          mkdir -p ../release-assets
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "../release-assets/PocketDeck-${GITHUB_REF_NAME}.apk"
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "../release-assets/PocketDeck-${GITHUB_REF_NAME}-debug.apk"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets/*.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows standalone bundle (PyInstaller)
+    needs: android
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: windows/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt pytest pyinstaller
+
+      - name: Run Windows test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: pytest windows/tests -v
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: apk-artifact
+
+      - name: Stage the freshly built APK for bundling
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem apk-artifact -Filter *.apk | Select-Object -First 1
+          Copy-Item $apk.FullName dist-apk/PocketDeck-release.apk -Force
+
+      - name: Build PocketDeck.exe
+        shell: pwsh
+        run: |
+          python windows/tools/make_icon.py
+          ./windows/tools/get_android_tools.ps1
+          pyinstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller windows/pocketdeck.spec
+
+      - name: Smoke-test the bundle
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath dist/PocketDeck/PocketDeck.exe -ArgumentList "--local","--no-audio","--quit-after","2" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "PocketDeck.exe exited with code $($p.ExitCode)" }
+
+      - name: Zip the bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Compress-Archive -Path dist/PocketDeck -DestinationPath "release-assets/PocketDeck-$env:GITHUB_REF_NAME-windows-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-bundle
+          path: release-assets/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "PocketDeck $GITHUB_REF_NAME" \
+            --generate-notes

@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Hardware-accelerated H.264 (`MediaCodec` `"video/avc"`) decoder rendering Annex-B access units
+ * Hardware-accelerated H.264 / H.265 (`MediaCodec` `"video/avc"` or `"video/hevc"`) decoder rendering Annex-B access units
  * directly onto an Android `Surface`. Used for both AirPlay iPhone Mirroring and DeckLink Remote View.
  */
 class HardwareVideoSurfaceDecoder(
@@ -26,6 +26,17 @@ class HardwareVideoSurfaceDecoder(
     private var worker: Thread? = null
     @Volatile
     private var lastCodecConfig: ByteArray? = null
+    @Volatile
+    private var mime: String = MediaFormat.MIMETYPE_VIDEO_AVC
+
+    /** Switches between H.264 and H.265; the decode loop re-creates its `MediaCodec` on change. */
+    fun setCodec(isHevc: Boolean) {
+        val next = if (isHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        if (next == mime) return
+        lastCodecConfig = null
+        queue.clear()
+        mime = next
+    }
 
     fun attachSurface(surface: Surface, initialWidth: Int = 1080, initialHeight: Int = 1920) {
         detachSurface()
@@ -61,13 +72,28 @@ class HardwareVideoSurfaceDecoder(
     }
 
     private fun decodeLoop(surface: Surface, initW: Int, initH: Int) {
+        while (running.get() && !Thread.currentThread().isInterrupted) {
+            val activeMime = mime
+            decodeWithCodec(surface, initW, initH, activeMime)
+            if (mime == activeMime && running.get()) {
+                // Codec failed (e.g. device lacks an HEVC decoder): wait for a codec switch or detach.
+                try {
+                    Thread.sleep(200)
+                } catch (_: InterruptedException) {
+                    return
+                }
+            }
+        }
+    }
+
+    private fun decodeWithCodec(surface: Surface, initW: Int, initH: Int, activeMime: String) {
         var codec: MediaCodec? = null
         try {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, initW, initH)
+            val format = MediaFormat.createVideoFormat(activeMime, initW, initH)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
-            codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = MediaCodec.createDecoderByType(activeMime)
             codec.configure(format, surface, null, 0)
             codec.start()
 
@@ -79,7 +105,7 @@ class HardwareVideoSurfaceDecoder(
             val info = MediaCodec.BufferInfo()
             var ptsUs = 0L
 
-            while (running.get() && !Thread.currentThread().isInterrupted) {
+            while (running.get() && mime == activeMime && !Thread.currentThread().isInterrupted) {
                 val pkt = queue.poll(15, TimeUnit.MILLISECONDS)
                 if (pkt != null) {
                     val flags = if (pkt.isConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0

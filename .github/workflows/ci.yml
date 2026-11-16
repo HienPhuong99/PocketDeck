@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   windows-test:
     name: Windows Suite (Python 3.12 + PySide6 Offscreen)
@@ -48,9 +51,6 @@ jobs:
           distribution: "temurin"
           java-version: "17"
           cache: "gradle"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Run Android JUnit tests (DeckLink + 21 FairPlay vectors) & build APK
         working-directory: android

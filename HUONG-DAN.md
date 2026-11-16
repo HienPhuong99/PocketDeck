@@ -22,7 +22,7 @@ Tài liệu này hướng dẫn chi tiết cách cài đặt và sử dụng tr�
 
 Bạn có thể chọn 1 trong 2 cách:
 1. **Cài trực tiếp trên điện thoại**:
-   - Mở hoặc chép file **`dist-apk/PocketDeck-debug.apk`** sang điện thoại Android (yêu cầu Android 8.0 trở lên).
+   - Mở hoặc chép file **`dist-apk/PocketDeck-release.apk`** sang điện thoại Android (yêu cầu Android 8.0 trở lên).
    - Chạm vào file APK và chọn **Cài đặt** (nếu máy hỏi quyền cài ứng dụng từ nguồn này, hãy bật cho phép).
 2. **Cài tự động 1 chạm từ máy tính Windows**:
    - Cắm cáp USB nối điện thoại với máy tính (bật *Gỡ lỗi USB / USB Debugging* trên điện thoại).

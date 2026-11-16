@@ -72,15 +72,22 @@ object AirPlayConstants {
     const val SRCVERS = "220.68"
     const val FEATURES: Long = 0x5A7FFEE6L
     const val FEATURES_STR = "0x5A7FFEE6,0x0"
+
+    /** Feature bit 42 (SupportsScreenMultiCodec): tells iOS it may mirror in H.265/HEVC. */
+    const val FEATURE_SCREEN_MULTI_CODEC: Long = 1L shl 42
+
+    fun features(hevc: Boolean): Long = if (hevc) FEATURES or FEATURE_SCREEN_MULTI_CODEC else FEATURES
+
+    fun featuresStr(hevc: Boolean): String = if (hevc) "0x5A7FFEE6,0x400" else FEATURES_STR
     const val PI = "2e388006-13ba-4041-9a67-25dd4a43d536"
     const val SERVER_HEADER = "AirTunes/220.68"
     const val NTP_EPOCH = 2208988800L
 
     private val ANNEX_B_START = byteArrayOf(0, 0, 0, 1)
 
-    fun airplayTxt(deviceId: String, pkHex: String): Map<String, String> = linkedMapOf(
+    fun airplayTxt(deviceId: String, pkHex: String, hevc: Boolean = false): Map<String, String> = linkedMapOf(
         "deviceid" to deviceId,
-        "features" to FEATURES_STR,
+        "features" to featuresStr(hevc),
         "flags" to "0x4",
         "model" to MODEL,
         "pk" to pkHex,
@@ -90,13 +97,13 @@ object AirPlayConstants {
         "pw" to "false",
     )
 
-    fun raopTxt(pkHex: String): Map<String, String> = linkedMapOf(
+    fun raopTxt(pkHex: String, hevc: Boolean = false): Map<String, String> = linkedMapOf(
         "ch" to "2",
         "cn" to "0,1,2,3",
         "da" to "true",
         "et" to "0,3,5",
         "vv" to "2",
-        "ft" to FEATURES_STR,
+        "ft" to featuresStr(hevc),
         "am" to MODEL,
         "md" to "0,1,2",
         "rhd" to "5.6.0.0",
@@ -132,6 +139,48 @@ object AirPlayConstants {
         return AesCtrStream(key, iv)
     }
 
+    /**
+     * Extracts VPS/SPS/PPS from the `hvcC` box (ISO/IEC 14496-15) of an AirPlay `hvc1` codec-config
+     * packet and returns them as Annex-B NALs, or `null` when the payload is malformed.
+     */
+    fun hvccToAnnexB(payload: ByteArray): ByteArray? {
+        var tag = -1
+        for (i in 0..payload.size - 4) {
+            if (payload[i] == 'h'.code.toByte() && payload[i + 1] == 'v'.code.toByte() &&
+                payload[i + 2] == 'c'.code.toByte() && payload[i + 3] == 'C'.code.toByte()
+            ) {
+                tag = i
+                break
+            }
+        }
+        if (tag < 0) return null
+        var pos = tag + 4 + 22
+        if (pos >= payload.size) return null
+        val numArrays = payload[pos].toInt() and 0xFF
+        pos += 1
+        val byType = HashMap<Int, ByteArrayOutputStream>()
+        for (a in 0 until numArrays) {
+            if (pos + 3 > payload.size) return null
+            val nalType = payload[pos].toInt() and 0x3F
+            val count = ((payload[pos + 1].toInt() and 0xFF) shl 8) or (payload[pos + 2].toInt() and 0xFF)
+            pos += 3
+            for (k in 0 until count) {
+                if (pos + 2 > payload.size) return null
+                val len = ((payload[pos].toInt() and 0xFF) shl 8) or (payload[pos + 1].toInt() and 0xFF)
+                pos += 2
+                if (len <= 0 || pos + len > payload.size) return null
+                val sink = byType.getOrPut(nalType) { ByteArrayOutputStream() }
+                sink.write(ANNEX_B_START)
+                sink.write(payload, pos, len)
+                pos += len
+            }
+        }
+        val vps = byType[32] ?: return null
+        val sps = byType[33] ?: return null
+        val pps = byType[34] ?: return null
+        return vps.toByteArray() + sps.toByteArray() + pps.toByteArray()
+    }
+
     /** Converts 4-byte big-endian length-prefixed AVCC NALs into Annex-B (`00 00 00 01`) NALs. */
     fun avccToAnnexB(data: ByteArray): ByteArray? {
         val out = ByteArrayOutputStream(data.size + 16)
@@ -157,6 +206,8 @@ data class AirPlayConfig(
     val maxWidth: Int = 1920,
     val maxHeight: Int = 1080,
     val maxFps: Int = 60,
+    /** Experimental: advertise H.265/HEVC mirroring support (iOS then may send `hvc1` up to 4K). */
+    val enableHevc: Boolean = false,
 ) {
     val raopPrefix: String
         get() = deviceId.replace(":", "").uppercase()
@@ -165,6 +216,8 @@ data class AirPlayConfig(
 interface AirPlayEvents {
     fun onClientConnecting(clientName: String, model: String, osVersion: String, remoteIp: String) {}
     fun onVideoFormat(width: Int, height: Int) {}
+    /** Called before each codec-config packet so the decoder can switch between H.264 and H.265. */
+    fun onVideoCodec(isHevc: Boolean) {}
     fun onVideoAnnexB(annexB: ByteArray, isCodecConfig: Boolean) {}
     fun onAudioPacket(codecType: Int, clearFrame: ByteArray) {}
     fun onAudioFlush() {}
@@ -336,12 +389,12 @@ internal class RtspConnection(
             val qualifiers = (parsed["qualifier"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
             if ("txtAirPlay" in qualifiers) {
                 res["txtAirPlay"] = AirPlayConstants.txtBytes(
-                    AirPlayConstants.airplayTxt(cfg.deviceId, rx.identity.publicKeyHex)
+                    AirPlayConstants.airplayTxt(cfg.deviceId, rx.identity.publicKeyHex, cfg.enableHevc)
                 )
             }
             if ("txtRAOP" in qualifiers) {
                 res["txtRAOP"] = AirPlayConstants.txtBytes(
-                    AirPlayConstants.raopTxt(rx.identity.publicKeyHex)
+                    AirPlayConstants.raopTxt(rx.identity.publicKeyHex, cfg.enableHevc)
                 )
             }
         }
@@ -350,7 +403,7 @@ internal class RtspConnection(
             res["deviceID"] = cfg.deviceId
             res["macAddress"] = cfg.deviceId
             res["pk"] = rx.identity.publicKeyBytes
-            res["features"] = AirPlayConstants.FEATURES
+            res["features"] = AirPlayConstants.features(cfg.enableHevc)
             res["name"] = cfg.receiverName
             res["pi"] = AirPlayConstants.PI
             res["vv"] = 2L
@@ -638,7 +691,20 @@ private class MirrorTcpServer(
             }
             1 -> {
                 if (payload.size >= 8 && String(payload, 4, 4, StandardCharsets.US_ASCII) == "hvc1") {
-                    events.onError("Thiết bị nguồn gửi H.265 chưa hỗ trợ")
+                    val hevcConfig = AirPlayConstants.hvccToAnnexB(payload)
+                    if (hevcConfig == null) {
+                        events.onError("Không đọc được cấu hình H.265 từ thiết bị nguồn")
+                        return
+                    }
+                    events.onVideoCodec(isHevc = true)
+                    pendingSpsPps = hevcConfig
+                    events.onVideoAnnexB(hevcConfig, isCodecConfig = true)
+                    val dim = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
+                    val hw = dim.float.toInt()
+                    val hh = dim.float.toInt()
+                    if (hw > 0 && hh > 0) {
+                        events.onVideoFormat(hw, hh)
+                    }
                     return
                 }
                 if (payload.size < 12) return
@@ -652,6 +718,7 @@ private class MirrorTcpServer(
 
                 val startCode = byteArrayOf(0, 0, 0, 1)
                 val configNal = startCode + sps + startCode + pps
+                events.onVideoCodec(isHevc = false)
                 pendingSpsPps = configNal
                 events.onVideoAnnexB(configNal, isCodecConfig = true)
 

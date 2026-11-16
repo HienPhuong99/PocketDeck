@@ -32,6 +32,8 @@ class WebFilePortal(
     private val running = AtomicBoolean(false)
     private val pool = Executors.newCachedThreadPool()
     private var serverSocket: ServerSocket? = null
+    // A 4-digit PIN has only 10,000 values: lock an IP out for 60 s after 5 wrong guesses.
+    private val pinLimiter = AuthRateLimiter()
 
     var pin: String = pinCode ?: "%04d".format(SecureRandom().nextInt(10_000))
     var port: Int = 0
@@ -121,7 +123,10 @@ class WebFilePortal(
 
     private fun checkPin(headers: Map<String, String>, query: Map<String, String>): Boolean {
         val cand = headers["x-pocketdeck-pin"] ?: query["pin"] ?: ""
-        return cand.trim() == pin
+        return java.security.MessageDigest.isEqual(
+            cand.trim().toByteArray(Charsets.UTF_8),
+            pin.toByteArray(Charsets.UTF_8),
+        )
     }
 
     private fun handleClient(sock: Socket) {
@@ -146,7 +151,15 @@ class WebFilePortal(
                 return
             }
 
+            val remoteIp = s.inetAddress?.hostAddress ?: "unknown"
+            if (pinLimiter.isLocked(remoteIp)) {
+                val err = gson.toJson(mapOf("error" to "Nhập sai PIN quá nhiều lần, thử lại sau 60 giây"))
+                    .toByteArray(Charsets.UTF_8)
+                writeResponse(out, 429, "Too Many Requests", "application/json; charset=utf-8", err)
+                return
+            }
             if (!checkPin(headers, query)) {
+                pinLimiter.recordFailure(remoteIp)
                 val err = gson.toJson(mapOf("error" to "Sai mã PIN 4 số")).toByteArray(Charsets.UTF_8)
                 writeResponse(out, 401, "Unauthorized", "application/json; charset=utf-8", err)
                 return

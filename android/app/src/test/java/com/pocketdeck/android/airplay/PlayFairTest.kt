@@ -222,4 +222,35 @@ class PlayFairTest {
             hostDisc.stop()
         }
     }
+
+    @Test
+    fun testHvccConfigToAnnexB() {
+        // 4-byte prefix + 'hvc1' + 78-byte visual sample entry + hvcC box (size, tag, 22-byte record header)
+        val vps = byteArrayOf(0x40, 0x01, 0x0C)
+        val sps = byteArrayOf(0x42, 0x01, 0x01, 0x60)
+        val pps = byteArrayOf(0x44, 0x01)
+        val out = java.io.ByteArrayOutputStream()
+        out.write(ByteArray(4))
+        out.write("hvc1".toByteArray(StandardCharsets.US_ASCII))
+        out.write(ByteArray(78))
+        out.write(ByteArray(4))
+        out.write("hvcC".toByteArray(StandardCharsets.US_ASCII))
+        out.write(ByteArray(22))
+        out.write(3)
+        for ((type, nal) in listOf(0xA0 to vps, 0xA1 to sps, 0xA2 to pps)) {
+            out.write(type)
+            out.write(byteArrayOf(0, 1, 0, nal.size.toByte()))
+            out.write(nal)
+        }
+        val payload = out.toByteArray()
+        assertEquals(0xA0.toByte(), payload[0x75])
+
+        val sc = byteArrayOf(0, 0, 0, 1)
+        assertArrayEquals(sc + vps + sc + sps + sc + pps, AirPlayConstants.hvccToAnnexB(payload))
+        // Truncated config must be rejected, not crash
+        assertEquals(null, AirPlayConstants.hvccToAnnexB(payload.copyOf(payload.size - 1)))
+        assertEquals(null, AirPlayConstants.hvccToAnnexB(ByteArray(16)))
+        assertEquals("0x5A7FFEE6,0x400", AirPlayConstants.featuresStr(true))
+        assertEquals(0x5A7FFEE6L or (1L shl 42), AirPlayConstants.features(true))
+    }
 }

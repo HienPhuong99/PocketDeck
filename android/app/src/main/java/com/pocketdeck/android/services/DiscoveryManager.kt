@@ -184,7 +184,7 @@ class DiscoveryManager(
                     rtspPort,
                     0,
                     0,
-                    AirPlayConstants.airplayTxt(config.deviceId, pkHex),
+                    AirPlayConstants.airplayTxt(config.deviceId, pkHex, config.enableHevc),
                 )
                 val raopInfo = ServiceInfo.create(
                     "_raop._tcp.local.",
@@ -192,7 +192,7 @@ class DiscoveryManager(
                     rtspPort,
                     0,
                     0,
-                    AirPlayConstants.raopTxt(pkHex),
+                    AirPlayConstants.raopTxt(pkHex, config.enableHevc),
                 )
                 mdns.registerService(airplayInfo)
                 mdns.registerService(raopInfo)

@@ -195,4 +195,22 @@ class DeckLinkProtocolTest {
             portal.stop()
         }
     }
+
+    @Test
+    fun testWebFilePortalLocksOutPinBruteForce() {
+        val shared = tmp.newFolder("portal_lockout")
+        val portal = WebFilePortal(sharedDir = shared, bindHost = "127.0.0.1", requestedPort = 0, pinCode = "8426")
+        val port = portal.start()
+        try {
+            for (guess in 0 until 5) {
+                val bad = URL("http://127.0.0.1:$port/api/files?pin=000$guess").openConnection() as HttpURLConnection
+                assertEquals(401, bad.responseCode)
+            }
+            // Even the correct PIN is refused while the address is locked out
+            val locked = URL("http://127.0.0.1:$port/api/files?pin=8426").openConnection() as HttpURLConnection
+            assertEquals(429, locked.responseCode)
+        } finally {
+            portal.stop()
+        }
+    }
 }

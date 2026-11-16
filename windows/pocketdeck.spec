@@ -16,6 +16,7 @@ if ICON_FILE.is_file():
 
 # Bundle compiled Android APK inside PocketDeck.exe distribution for 1-click USB install
 apk_candidates = [
+    REPO_ROOT / "dist-apk" / "PocketDeck-release.apk",
     REPO_ROOT / "dist-apk" / "PocketDeck-debug.apk",
     REPO_ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk",
 ]

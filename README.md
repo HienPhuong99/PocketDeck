@@ -15,7 +15,7 @@ PocketDeck cung cấp **cả 2 phiên bản đầy đủ** trong cùng một kho
 | **Truyền File 2 ngăn + Chat trực tiếp kiểu UltraViewer** | Có (`FileTransferWindow`, `Ctrl+F`) | Có (`FileTransferTab` 2 ngăn + Hàng đợi + Chat) |
 | **Kiểm tra toàn vẹn SHA-256 & Tự nối tiếp file dở (`.pocketdeck.part`)** | Có (khối `256 KiB`) | Có (khối `256 KiB`) |
 | **Kết nối qua USB / Wireless Debugging không cần cài app trước** | Có (`ADB` + `scrcpy-server` v5.0.1) | Hỗ trợ nhận lệnh từ Windows |
-| **Cài APK sang điện thoại 1 chạm qua cáp USB** | Có (`SetupWizard` nhúng sẵn APK) | File APK dựng sẵn tại [`dist-apk/PocketDeck-debug.apk`](dist-apk/PocketDeck-debug.apk) |
+| **Cài APK sang điện thoại 1 chạm qua cáp USB** | Có (`SetupWizard` nhúng sẵn APK) | File APK dựng sẵn tại [`dist-apk/PocketDeck-release.apk`](dist-apk/PocketDeck-release.apk) |
 | **Đầu nhận phản chiếu iPhone / iPad (AirPlay Receiver + FairPlay SAP)** | Đã có trên [PocketPane](https://github.com/HienPhuong99/pocketpane) | **Có sẵn ngay trên Android!** (`AirPlayReceiver` + `PlayFair.kt`) |
 | **Cổng Web QR + PIN truyền file nhanh với iPhone / Trình duyệt** | — | Có (`WebFilePortal` HTTP LAN + mã PIN 4 số) |
 | **Quay video màn hình `.mp4` (Fragmented MP4 an toàn) & Chụp ảnh `.png`** | Có (`Recorder` tự tách file khi xoay màn hình) | — |
@@ -58,7 +58,7 @@ flowchart LR
 ## Bắt đầu nhanh
 
 ### 1. Cài đặt lên điện thoại / máy tính bảng / Android TV
-- File cài đặt đã được biên dịch và ký sẵn tại: **[`dist-apk/PocketDeck-debug.apk`](dist-apk/PocketDeck-debug.apk)** (~20.8 MB, Android 8.0+ / API 26+).
+- File cài đặt đã được biên dịch và ký sẵn tại: **[`dist-apk/PocketDeck-release.apk`](dist-apk/PocketDeck-release.apk)** (~13.7 MB, đã ký bằng khoá release, Android 8.0+ / API 26+).
 - Chép file `.apk` sang điện thoại để cài đặt, **hoặc** cắm cáp USB vào máy tính và bấm **Trợ lý Cài đặt APK 1 chạm** ngay trong ứng dụng Windows.
 
 ### 2. Chạy PocketDeck trên Windows
@@ -75,6 +75,12 @@ flowchart LR
 build-android.bat
 ```
 Lệnh trên tự động chạy bộ kiểm thử JUnit (gồm cả 21 vector giải mã FairPlay thực tế từ iPhone) và xuất file APK mới ra `dist-apk\PocketDeck-debug.apk`.
+
+**Bản release có ký**: tạo `android/keystore.properties` (đã nằm trong `.gitignore`) gồm `storeFile`, `storePassword`, `keyAlias`, `keyPassword`, rồi chạy `android\gradlew.bat assembleRelease`. Không có file này thì bản release không được ký.
+
+**Phát hành tự động**: đẩy một tag dạng `v1.1.0` lên GitHub, workflow [`release.yml`](.github/workflows/release.yml) sẽ build APK + gói `PocketDeck.exe` và tạo GitHub Release. Để APK được ký bằng khoá release, khai báo 4 secret của repo: `POCKETDECK_KEYSTORE_BASE64`, `POCKETDECK_KEYSTORE_PASSWORD`, `POCKETDECK_KEY_ALIAS`, `POCKETDECK_KEY_PASSWORD`.
+
+**AirPlay H.265 / 4K (thử nghiệm)**: bật trong *Cài đặt* của ứng dụng Android rồi tắt/bật lại đầu nhận AirPlay. Mặc định tắt vì chưa được kiểm chứng trên iPhone thật.
 
 ### 4. Chạy toàn bộ Kiểm thử Tự động (Android + Windows + Cầu nối trực tiếp Python ↔ Kotlin)
 ```bat
@@ -122,7 +128,7 @@ PocketDeck/
 │   │   └── ui/               # PhoneWindow, FileTransferWindow, ConnectDialog, SetupWizard, Settings
 │   ├── tools/                # Giả lập FakeAndroid, tạo icon .ico, tải công cụ Android & tạo shortcut
 │   └── tests/                # 17 bài kiểm thử tự động (Unit, E2E, UI offscreen, Python<->Kotlin TCP Bridge)
-├── dist-apk/                 # Chứa bản dựng sẵn PocketDeck-debug.apk cài được ngay lên Android
+├── dist-apk/                 # Chứa bản dựng sẵn PocketDeck-release.apk cài được ngay lên Android
 ├── docs/                     # Tài liệu kiến trúc (PLAN.md), giao thức (PROTOCOL.md), báo cáo (REPORT.md)
 ├── licenses/                 # Giấy phép thành phần mã nguồn mở (PlayFair GPL-3.0, scrcpy Apache-2.0)
 ├── HUONG-DAN.md              # Hướng dẫn sử dụng chi tiết từng bước bằng Tiếng Việt

@@ -72,5 +72,6 @@ Mỗi Task hoàn thành đều đã được kiểm thử và đẩy trực ti�
 - **Task 5 (`f4628c7`)**: Khởi tạo dự án Android Gradle/Compose, lõi giao thức DeckLink Kotlin, `FileTransferEngine` & cổng `WebFilePortal` QR/PIN.
 - **Task 6 (`f3b5a76`)**: Đầu nhận AirPlay + thuật toán FairPlay SAP (vượt qua 21 vector iPhone), `ScreenShareService` & `RemoteControlService`.
 - **Task 7 (`625e451`)**: Trọn bộ giao diện Jetpack Compose Material 3 trên Android, `ViewerActivity` PiP & xuất bản dựng sẵn `dist-apk/PocketDeck-debug.apk`.
-- **Task 8 (`288ebe7`)**: Kiểm thử cầu nối TCP thực Python ↔ Kotlin, đóng gói `PocketDeck.exe` độc lập bằng PyInstaller & bộ script tự động hoá (`.bat`, `docs/ci-workflow.yml`).
+- **Task 8 (`288ebe7`)**: Kiểm thử cầu nối TCP thực Python ↔ Kotlin, đóng gói `PocketDeck.exe` độc lập bằng PyInstaller & bộ script tự động hoá (`.bat`, `.github/workflows/ci.yml`).
 - **Task 9**: Tự kiểm toán bảo mật & bản quyền, hoàn thiện trọn bộ tài liệu Tiếng Việt (`README.md`, `HUONG-DAN.md`, `docs/REPORT.md`) và xác nhận toàn bộ bài kiểm thử xanh 100%.
+- **Task 10 (v1.1.0)**: Kiểm chứng độc lập lại toàn bộ bộ test trên máy sạch (pytest 16/16, cầu nối Python ↔ Kotlin 1/1, JUnit 10/10); khoá cổng Web QR 60 giây sau 5 lần sai PIN (trước đó PIN 4 số có thể bị dò hết trong vài giây); đầu nhận AirPlay H.265/HEVC tuỳ chọn (thử nghiệm, chưa kiểm chứng với iPhone thật); cấu hình ký APK release; bật GitHub Actions CI và workflow phát hành theo tag.

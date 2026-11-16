@@ -23,6 +23,10 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+android/keystore.properties
+android/keystore/
+*.jks
+*.keystore
 android/.idea/
 android/*.iml
 *.apk
@@ -31,6 +35,7 @@ android/*.iml
 *.dex
 !dist-apk/
 !dist-apk/*.apk
+release-assets/
 
 # OS / Editor
 .DS_Store
