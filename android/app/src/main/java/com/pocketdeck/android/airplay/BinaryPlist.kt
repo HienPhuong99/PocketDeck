@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets
  */
 object BinaryPlist {
     private val MAGIC = "bplist00".toByteArray(StandardCharsets.US_ASCII)
+    private const val MAX_EXPANDED_SIZE = 200_000  // AirPlay messages are a few KB
 
     fun parse(data: ByteArray): Any? {
         require(data.size >= 40) { "Binary plist too short (${data.size} bytes)" }
@@ -53,8 +54,17 @@ object BinaryPlist {
             }
         }
 
+        // Counts every object and byte each time it is referenced, so a small body whose lists name
+        // the same list over and over is refused instead of growing into millions of objects
+        var budget = MAX_EXPANDED_SIZE
+        fun spend(cost: Int) {
+            require(cost <= budget) { "bplist expands to too much data" }
+            budget -= cost
+        }
+
         fun readObject(objIdx: Int, depth: Int): Any? {
             require(depth < 64 && objIdx in 0 until numObjects) { "Invalid bplist object graph" }
+            spend(1)
             var pos = offsets[objIdx]
             requireBytes(pos, 1L)
             val marker = data[pos].toInt() and 0xFF
@@ -62,7 +72,7 @@ object BinaryPlist {
             val kind = (marker ushr 4) and 0x0F
             val info = marker and 0x0F
 
-            fun readCount(): Int {
+            fun readLength(): Int {
                 if (info != 0x0F) return info
                 requireBytes(pos, 1L)
                 val intMarker = data[pos].toInt() and 0xFF
@@ -77,6 +87,8 @@ object BinaryPlist {
                 pos += byteCount
                 return v.toInt()
             }
+
+            fun readCount(): Int = readLength().also { spend(it) }
 
             return when (kind) {
                 0x0 -> when (info) {
@@ -154,7 +166,8 @@ object BinaryPlist {
                         require(kRef in 0L until numObjectsLong && vRef in 0L until numObjectsLong) {
                             "Invalid dict ref: $kRef -> $vRef"
                         }
-                        val key = readObject(kRef.toInt(), depth + 1)?.toString() ?: ""
+                        val key = readObject(kRef.toInt(), depth + 1)
+                        require(key is String) { "bplist dict key is not a string" }
                         map[key] = readObject(vRef.toInt(), depth + 1)
                     }
                     map

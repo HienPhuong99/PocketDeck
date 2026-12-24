@@ -1111,13 +1111,14 @@ class PhoneWindow(QWidget):
             self.update()
             return
 
-        if self.backend.decoder.last_frame is None:
+        frame = self.backend.decoder.last_frame  # read once: the decoder thread may clear it
+        if frame is None:
             self.show_hint("Hãy kết nối màn hình điện thoại trước khi quay video")
             return
         _, vids_dir = default_media_dirs()
         rec = Recorder(vids_dir, prefix="PocketDeck", audio=bool(self.settings.get("audio", True)))
         self.recorder = rec
-        rec.video(self.backend.decoder.last_frame)  # a still phone sends no frame until something moves
+        rec.video(frame)  # a still phone sends no frame until something moves
         self.backend.decoder.recorder = rec
         self.backend.audio_player.recorder = rec
         self.show_hint("Đang quay màn hình MP4 (Ctrl+R để dừng)")
