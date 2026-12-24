@@ -238,6 +238,7 @@ class AirPlayReceiver(
 ) {
     private var scope: CoroutineScope? = null
     private var serverSocket: ServerSocket? = null
+    private val mirrorLock = Any()
     @Volatile
     private var activeConnection: RtspConnection? = null
     @Volatile
@@ -273,8 +274,12 @@ class AirPlayReceiver(
     }
 
     fun stop() {
-        activeConnection?.cleanup()
-        activeConnection = null
+        val conn = synchronized(mirrorLock) {
+            val old = activeConnection
+            activeConnection = null
+            old
+        }
+        conn?.cleanup()
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -284,19 +289,22 @@ class AirPlayReceiver(
         scope = null
     }
 
-    @Synchronized
     internal fun claimMirror(conn: RtspConnection) {
-        val prev = activeConnection
+        val prev = synchronized(mirrorLock) {
+            val old = activeConnection
+            activeConnection = conn
+            old
+        }
         if (prev != null && prev !== conn) {
             prev.stopMirrorAndAudio()
         }
-        activeConnection = conn
     }
 
-    @Synchronized
     internal fun releaseMirror(conn: RtspConnection) {
-        if (activeConnection === conn) {
-            activeConnection = null
+        synchronized(mirrorLock) {
+            if (activeConnection === conn) {
+                activeConnection = null
+            }
         }
     }
 
@@ -631,7 +639,7 @@ private class TimingSender(private val scope: CoroutineScope) {
     }
 }
 
-private class MirrorTcpServer(
+internal class MirrorTcpServer(
     aesKey: ByteArray,
     streamConnectionId: Long,
     private val scope: CoroutineScope,
@@ -684,6 +692,19 @@ private class MirrorTcpServer(
         return srv.localPort
     }
 
+    private fun emitVideoFormat(hdr: ByteArray) {
+        val dim = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
+        val wf = dim.float
+        val hf = dim.float
+        if (wf.isFinite() && hf.isFinite()) {
+            val w = wf.toInt()
+            val h = hf.toInt()
+            if (w in 1..16384 && h in 1..16384) {
+                events.onVideoFormat(w, h)
+            }
+        }
+    }
+
     private fun handlePacket(hdr: ByteArray, payload: ByteArray) {
         val ptype = hdr[4].toInt() and 0xFF
         when (ptype) {
@@ -716,12 +737,7 @@ private class MirrorTcpServer(
                     events.onVideoCodec(isHevc = true)
                     pendingSpsPps = hevcConfig
                     events.onVideoAnnexB(hevcConfig, isCodecConfig = true)
-                    val dim = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
-                    val wf = dim.float
-                    val hf = dim.float
-                    if (wf.isFinite() && hf.isFinite() && wf > 0f && hf > 0f) {
-                        events.onVideoFormat(wf.toInt(), hf.toInt())
-                    }
+                    emitVideoFormat(hdr)
                     return
                 }
                 if (payload.size < 12) return
@@ -739,12 +755,7 @@ private class MirrorTcpServer(
                 pendingSpsPps = configNal
                 events.onVideoAnnexB(configNal, isCodecConfig = true)
 
-                val bb = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
-                val wf = bb.float
-                val hf = bb.float
-                if (wf.isFinite() && hf.isFinite() && wf > 0f && hf > 0f) {
-                    events.onVideoFormat(wf.toInt(), hf.toInt())
-                }
+                emitVideoFormat(hdr)
             }
         }
     }
