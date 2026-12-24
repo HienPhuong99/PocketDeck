@@ -184,6 +184,7 @@ object AirPlayConstants {
 
     /** Converts 4-byte big-endian length-prefixed AVCC NALs into Annex-B (`00 00 00 01`) NALs. */
     fun avccToAnnexB(data: ByteArray): ByteArray? {
+        if (data.isEmpty()) return null
         val out = ByteArrayOutputStream(data.size + 16)
         var pos = 0
         val n = data.size
@@ -237,6 +238,7 @@ class AirPlayReceiver(
 ) {
     private var scope: CoroutineScope? = null
     private var serverSocket: ServerSocket? = null
+    private val mirrorLock = Any()
     @Volatile
     private var activeConnection: RtspConnection? = null
     @Volatile
@@ -272,8 +274,12 @@ class AirPlayReceiver(
     }
 
     fun stop() {
-        activeConnection?.cleanup()
-        activeConnection = null
+        val conn = synchronized(mirrorLock) {
+            val old = activeConnection
+            activeConnection = null
+            old
+        }
+        conn?.cleanup()
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -284,11 +290,22 @@ class AirPlayReceiver(
     }
 
     internal fun claimMirror(conn: RtspConnection) {
-        val prev = activeConnection
+        val prev = synchronized(mirrorLock) {
+            val old = activeConnection
+            activeConnection = conn
+            old
+        }
         if (prev != null && prev !== conn) {
             prev.stopMirrorAndAudio()
         }
-        activeConnection = conn
+    }
+
+    internal fun releaseMirror(conn: RtspConnection) {
+        synchronized(mirrorLock) {
+            if (activeConnection === conn) {
+                activeConnection = null
+            }
+        }
     }
 
     internal fun onVolumeChanged(db: Double) {
@@ -360,7 +377,9 @@ internal class RtspConnection(
                     val ct = req.header("content-type") ?: ""
                     val bodyStr = String(req.body, StandardCharsets.UTF_8)
                     if (ct == "text/parameters" && bodyStr.startsWith("volume:")) {
-                        bodyStr.substringAfter(':').trim().toDoubleOrNull()?.let { rx.onVolumeChanged(it) }
+                        bodyStr.substringAfter(':').trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let {
+                            rx.onVolumeChanged(it)
+                        }
                     }
                 }
                 req.method == "RECORD" -> {
@@ -570,7 +589,9 @@ internal class RtspConnection(
         cleanedUp = true
         timing?.stop()
         timing = null
-        if (stopMirrorAndAudio()) {
+        val wasLive = stopMirrorAndAudio()
+        rx.releaseMirror(this)
+        if (wasLive) {
             rx.eventsSink.onClientDisconnected()
         }
     }
@@ -618,7 +639,7 @@ private class TimingSender(private val scope: CoroutineScope) {
     }
 }
 
-private class MirrorTcpServer(
+internal class MirrorTcpServer(
     aesKey: ByteArray,
     streamConnectionId: Long,
     private val scope: CoroutineScope,
@@ -671,10 +692,24 @@ private class MirrorTcpServer(
         return srv.localPort
     }
 
+    private fun emitVideoFormat(hdr: ByteArray) {
+        val dim = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
+        val wf = dim.float
+        val hf = dim.float
+        if (wf.isFinite() && hf.isFinite()) {
+            val w = wf.toInt()
+            val h = hf.toInt()
+            if (w in 1..16384 && h in 1..16384) {
+                events.onVideoFormat(w, h)
+            }
+        }
+    }
+
     private fun handlePacket(hdr: ByteArray, payload: ByteArray) {
         val ptype = hdr[4].toInt() and 0xFF
         when (ptype) {
             0 -> {
+                if (payload.isEmpty()) return
                 val dec = decryptor.update(payload)
                 var annexB = AirPlayConstants.avccToAnnexB(dec)
                 if (annexB == null) {
@@ -702,21 +737,16 @@ private class MirrorTcpServer(
                     events.onVideoCodec(isHevc = true)
                     pendingSpsPps = hevcConfig
                     events.onVideoAnnexB(hevcConfig, isCodecConfig = true)
-                    val dim = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
-                    val hw = dim.float.toInt()
-                    val hh = dim.float.toInt()
-                    if (hw > 0 && hh > 0) {
-                        events.onVideoFormat(hw, hh)
-                    }
+                    emitVideoFormat(hdr)
                     return
                 }
                 if (payload.size < 12) return
                 val spsSize = ByteBuffer.wrap(payload, 6, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xFFFF
-                if (8 + spsSize + 3 > payload.size) return
+                if (spsSize <= 0 || 8 + spsSize + 3 > payload.size) return
                 val sps = payload.copyOfRange(8, 8 + spsSize)
                 val ppsSize = ByteBuffer.wrap(payload, 8 + spsSize + 1, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xFFFF
                 val ppsStart = 8 + spsSize + 3
-                if (ppsStart + ppsSize > payload.size) return
+                if (ppsSize <= 0 || ppsStart + ppsSize > payload.size) return
                 val pps = payload.copyOfRange(ppsStart, ppsStart + ppsSize)
 
                 val startCode = byteArrayOf(0, 0, 0, 1)
@@ -725,12 +755,7 @@ private class MirrorTcpServer(
                 pendingSpsPps = configNal
                 events.onVideoAnnexB(configNal, isCodecConfig = true)
 
-                val bb = ByteBuffer.wrap(hdr, 56, 8).order(ByteOrder.LITTLE_ENDIAN)
-                val w = bb.float.toInt()
-                val h = bb.float.toInt()
-                if (w > 0 && h > 0) {
-                    events.onVideoFormat(w, h)
-                }
+                emitVideoFormat(hdr)
             }
         }
     }
@@ -804,7 +829,7 @@ private class AudioUdpReceiver(
 
     @Synchronized
     private fun handleRtp(data: ByteArray, offset: Int, length: Int) {
-        if (length < 12) return
+        if (length <= 12) return
         val seq = ((data[offset + 2].toInt() and 0xFF) shl 8) or (data[offset + 3].toInt() and 0xFF)
         if (lastSeq >= 0) {
             val diff = (seq - lastSeq) and 0xFFFF
@@ -905,7 +930,12 @@ private fun readRtspRequest(input: InputStream): RtspRequest? {
         }
     }
 
-    val contentLen = headers["content-length"]?.toIntOrNull() ?: 0
+    val rawLen = headers["content-length"]
+    val contentLen = if (rawLen != null) {
+        rawLen.toIntOrNull() ?: throw IllegalArgumentException("Invalid RTSP Content-Length: $rawLen")
+    } else {
+        0
+    }
     if (contentLen < 0 || contentLen > 4 * 1024 * 1024) {
         throw IllegalArgumentException("Invalid RTSP Content-Length $contentLen")
     }

@@ -21,21 +21,42 @@ object BinaryPlist {
         trailer.position(data.size - 32 + 6)
         val offsetIntSize = trailer.get().toInt() and 0xFF
         val objectRefSize = trailer.get().toInt() and 0xFF
-        val numObjects = trailer.long.toInt()
-        val topObject = trailer.long.toInt()
-        val offsetTableOffset = trailer.long.toInt()
+        val numObjectsLong = trailer.long
+        val topObjectLong = trailer.long
+        val offsetTableOffsetLong = trailer.long
+        val trailerStart = (data.size - 32).toLong()
 
-        require(offsetIntSize in 1..8 && objectRefSize in 1..8 && numObjects > 0) {
+        require(
+            offsetIntSize in 1..8 &&
+                objectRefSize in 1..8 &&
+                numObjectsLong in 1L..100_000L &&
+                topObjectLong in 0L until numObjectsLong &&
+                offsetTableOffsetLong in 8L..trailerStart &&
+                offsetTableOffsetLong <= trailerStart - numObjectsLong * offsetIntSize
+        ) {
             "Malformed bplist trailer"
         }
 
+        val numObjects = numObjectsLong.toInt()
+        val topObject = topObjectLong.toInt()
+        val offsetTableOffset = offsetTableOffsetLong.toInt()
+
         val offsets = IntArray(numObjects) { idx ->
-            readUnsignedBE(data, offsetTableOffset + idx * offsetIntSize, offsetIntSize).toInt()
+            val off = readUnsignedBE(data, offsetTableOffset + idx * offsetIntSize, offsetIntSize)
+            require(off in 8L until offsetTableOffsetLong) { "Invalid bplist object offset: $off" }
+            off.toInt()
+        }
+
+        fun requireBytes(start: Int, len: Long) {
+            require(len >= 0L && start >= 0 && start.toLong() <= offsetTableOffsetLong - len) {
+                "Truncated bplist object at $start (len=$len)"
+            }
         }
 
         fun readObject(objIdx: Int, depth: Int): Any? {
             require(depth < 64 && objIdx in 0 until numObjects) { "Invalid bplist object graph" }
             var pos = offsets[objIdx]
+            requireBytes(pos, 1L)
             val marker = data[pos].toInt() and 0xFF
             pos += 1
             val kind = (marker ushr 4) and 0x0F
@@ -43,13 +64,18 @@ object BinaryPlist {
 
             fun readCount(): Int {
                 if (info != 0x0F) return info
+                requireBytes(pos, 1L)
                 val intMarker = data[pos].toInt() and 0xFF
                 pos += 1
                 require((intMarker ushr 4) == 0x01) { "Expected integer length marker" }
-                val byteCount = 1 shl (intMarker and 0x0F)
-                val v = readUnsignedBE(data, pos, byteCount).toInt()
+                val shift = intMarker and 0x0F
+                require(shift in 0..3) { "Unsupported integer length width shift $shift" }
+                val byteCount = 1 shl shift
+                requireBytes(pos, byteCount.toLong())
+                val v = readUnsignedBE(data, pos, byteCount)
+                require(v in 0L..Int.MAX_VALUE.toLong()) { "bplist count overflow: $v" }
                 pos += byteCount
-                return v
+                return v.toInt()
             }
 
             return when (kind) {
@@ -60,7 +86,9 @@ object BinaryPlist {
                     else -> null
                 }
                 0x1 -> {
+                    require(info in 0..4) { "Unsupported int width shift $info" }
                     val byteCount = 1 shl info
+                    requireBytes(pos, byteCount.toLong())
                     val result: Any = when (byteCount) {
                         1 -> (data[pos].toInt() and 0xFF).toLong()
                         2 -> ByteBuffer.wrap(data, pos, 2).order(ByteOrder.BIG_ENDIAN).short.toLong() and 0xFFFFL
@@ -72,7 +100,9 @@ object BinaryPlist {
                     result
                 }
                 0x2 -> {
+                    require(info in 2..3) { "Unsupported real width shift $info" }
                     val byteCount = 1 shl info
+                    requireBytes(pos, byteCount.toLong())
                     when (byteCount) {
                         4 -> ByteBuffer.wrap(data, pos, 4).order(ByteOrder.BIG_ENDIAN).float.toDouble()
                         8 -> ByteBuffer.wrap(data, pos, 8).order(ByteOrder.BIG_ENDIAN).double
@@ -80,41 +110,52 @@ object BinaryPlist {
                     }
                 }
                 0x3 -> {
+                    requireBytes(pos, 8L)
                     ByteBuffer.wrap(data, pos, 8).order(ByteOrder.BIG_ENDIAN).double
                 }
                 0x4 -> {
                     val len = readCount()
+                    requireBytes(pos, len.toLong())
                     data.copyOfRange(pos, pos + len)
                 }
                 0x5 -> {
                     val len = readCount()
+                    requireBytes(pos, len.toLong())
                     String(data, pos, len, StandardCharsets.US_ASCII)
                 }
                 0x6 -> {
                     val charLen = readCount()
+                    requireBytes(pos, charLen.toLong() * 2L)
                     String(data, pos, charLen * 2, StandardCharsets.UTF_16BE)
                 }
                 0x8 -> {
                     val byteCount = info + 1
+                    requireBytes(pos, byteCount.toLong())
                     readUnsignedBE(data, pos, byteCount)
                 }
                 0xA -> {
                     val count = readCount()
+                    requireBytes(pos, count.toLong() * objectRefSize.toLong())
                     List(count) { i ->
-                        val ref = readUnsignedBE(data, pos + i * objectRefSize, objectRefSize).toInt()
-                        readObject(ref, depth + 1)
+                        val ref = readUnsignedBE(data, pos + i * objectRefSize, objectRefSize)
+                        require(ref in 0L until numObjectsLong) { "Invalid array ref: $ref" }
+                        readObject(ref.toInt(), depth + 1)
                     }
                 }
                 0xD -> {
                     val count = readCount()
+                    requireBytes(pos, count.toLong() * objectRefSize.toLong() * 2L)
                     val keysStart = pos
                     val valsStart = pos + count * objectRefSize
                     val map = LinkedHashMap<String, Any?>(count)
                     for (i in 0 until count) {
-                        val kRef = readUnsignedBE(data, keysStart + i * objectRefSize, objectRefSize).toInt()
-                        val vRef = readUnsignedBE(data, valsStart + i * objectRefSize, objectRefSize).toInt()
-                        val key = readObject(kRef, depth + 1)?.toString() ?: ""
-                        map[key] = readObject(vRef, depth + 1)
+                        val kRef = readUnsignedBE(data, keysStart + i * objectRefSize, objectRefSize)
+                        val vRef = readUnsignedBE(data, valsStart + i * objectRefSize, objectRefSize)
+                        require(kRef in 0L until numObjectsLong && vRef in 0L until numObjectsLong) {
+                            "Invalid dict ref: $kRef -> $vRef"
+                        }
+                        val key = readObject(kRef.toInt(), depth + 1)?.toString() ?: ""
+                        map[key] = readObject(vRef.toInt(), depth + 1)
                     }
                     map
                 }
