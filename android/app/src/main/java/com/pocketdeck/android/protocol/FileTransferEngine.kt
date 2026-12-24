@@ -9,6 +9,7 @@ import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -107,12 +108,12 @@ object PathSafety {
 /** Moves [src] to [wanted], or to "name (2).ext" when another file has that name. Returns the final file. */
 @Synchronized
 internal fun moveKeepingBoth(src: File, wanted: File): File {
+    val dot = wanted.name.lastIndexOf('.').let { if (it > 0) it else wanted.name.length } // ".nomedia" has no extension
     var dst = wanted
     var n = 1
     while (dst.exists()) {
         n++
-        val ext = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
-        dst = File(wanted.parentFile, "${wanted.name.removeSuffix(ext)} ($n)$ext")
+        dst = File(wanted.parentFile, "${wanted.name.take(dot)} ($n)${wanted.name.drop(dot)}")
     }
     if (!src.renameTo(dst)) {
         src.copyTo(dst)
@@ -214,12 +215,17 @@ class AndroidLocalFileSystem(
     }
 
     override suspend fun delete(path: String): Unit = withContext(Dispatchers.IO) {
-        val target = File(path).canonicalFile
+        val target = File(path)
+        val real = target.canonicalFile
         // startsWith compares whole path segments: neither a root nor any folder above one
-        require(computeDefaultRoots().none { File(it.path).canonicalFile.startsWith(target) }) {
+        require(computeDefaultRoots().none { File(it.path).canonicalFile.startsWith(real) }) {
             "Không được xoá thư mục gốc"
         }
-        check(target.exists() && target.deleteRecursively()) { "Không xoá được: ${target.name}" }
+        // Files.walk does not follow links: only the link goes, never what it points to
+        val done = runCatching {
+            Files.walk(target.toPath()).use { all -> all.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
+        }
+        check(done.isSuccess) { "Không xoá được: ${target.name}" }
     }
 
     override suspend fun rename(path: String, newName: String): String = withContext(Dispatchers.IO) {
@@ -228,7 +234,7 @@ class AndroidLocalFileSystem(
         val src = File(path).canonicalFile
         val dst = File(src.parentFile, clean)
         // renameTo replaces an existing file on Android; only the letter case of the same file may change
-        check(!dst.exists() || dst.name.equals(src.name, ignoreCase = true)) { "Đã có tệp hoặc thư mục tên $clean" }
+        check(!dst.exists() || Files.isSameFile(src.toPath(), dst.toPath())) { "Đã có tệp hoặc thư mục tên $clean" }
         if (!src.renameTo(dst)) {
             throw IllegalStateException("Không thể đổi tên sang $clean")
         }
@@ -777,6 +783,7 @@ class FileTransferEngine(
         for (ctrl in outgoing.values) { // a paused or waiting sender ends now
             if (ctrl.done.isCompleted) continue
             ctrl.error = lost
+            synchronized(ctrl.pauseSignal) { ctrl.pauseSignal.notifyAll() }
             ctrl.accepted.complete(0L)
             ctrl.done.complete("")
         }

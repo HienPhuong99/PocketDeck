@@ -7,12 +7,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNoException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.DataInputStream
 import java.io.File
 import java.net.Socket
+import java.nio.file.Files
 import java.util.Collections
 
 /** Lost files, crashes and bypasses that a bad network, a bad request or an equal file name could cause. */
@@ -191,5 +193,38 @@ class TransferSafetyTest {
         assertEquals("A.txt", File(fs.rename(a.path, "A.txt")).name)
         fs.delete(b.path)
         assertEquals(listOf("A.txt"), download.list()!!.toList())
+
+        val lower = File(download, "a.txt").apply { if (!exists()) writeText("other") }
+        if (download.list()!!.size == 2) { // the file system tells a.txt from A.txt (Android, Linux)
+            assertTrue(runCatching { fs.rename(lower.path, "A.txt") }.isFailure)
+            assertEquals("a", File(download, "A.txt").readText())
+        }
+    }
+
+    @Test
+    fun deletingALinkKeepsItsTarget() = runBlocking {
+        val outside = tmp.newFolder("outside")
+        val kept = File(outside, "photo.jpg").apply { writeText("photo") }
+        val folder = tmp.newFolder("folder")
+        val links = listOf(File(folder, "inside"), File(tmp.root, "direct"))
+        try {
+            links.forEach { Files.createSymbolicLink(it.toPath(), outside.toPath()) }
+        } catch (e: Exception) {
+            assumeNoException("Links need a privilege on Windows", e)
+        }
+        val fs = AndroidLocalFileSystem(listOf(FsRoot("Storage", tmp.newFolder().path)))
+        fs.delete(links[1].path)
+        fs.delete(folder.path)
+        assertTrue(!folder.exists() && !Files.isSymbolicLink(links[1].toPath()))
+        assertEquals("photo", kept.readText())
+    }
+
+    @Test
+    fun secondCopyKeepsTheExtension() {
+        val dir = tmp.newFolder()
+        for ((name, second) in listOf(".nomedia" to ".nomedia (2)", "a.jpg" to "a (2).jpg", "README" to "README (2)")) {
+            File(dir, name).writeText("old")
+            assertEquals(second, moveKeepingBoth(tmp.newFile().apply { writeText("new") }, File(dir, name)).name)
+        }
     }
 }
