@@ -59,6 +59,7 @@ class _FsPaneWidget(QGroupBox):
         self.parent_path: str | None = None
         self._all_entries: list[FsEntry] = []
         self._updating_roots = False
+        self._nav_seq = 0  # only the newest request may fill the pane
 
         self.setAcceptDrops(accept_external_drop)
         self._roots_loaded.connect(self._on_roots_loaded)
@@ -129,23 +130,29 @@ class _FsPaneWidget(QGroupBox):
         layout.addWidget(self.table, 1)
 
     def load_initial(self) -> None:
+        self._nav_seq = seq = self._nav_seq + 1
+
         async def _init() -> None:
             try:
                 roots = await self.provider.list_roots()
                 self._roots_loaded.emit(roots)
                 start_path = self.current_path or (roots[0].path if roots else "")
                 listing = await self.provider.list_dir(start_path)
-                self._dir_loaded.emit(listing)
+                if seq == self._nav_seq:
+                    self._dir_loaded.emit(listing)
             except Exception as exc:
                 self._op_error.emit(str(exc))
 
         self._submit(_init())
 
     def navigate(self, path: str) -> None:
+        self._nav_seq = seq = self._nav_seq + 1
+
         async def _go() -> None:
             try:
                 listing = await self.provider.list_dir(path)
-                self._dir_loaded.emit(listing)
+                if seq == self._nav_seq:
+                    self._dir_loaded.emit(listing)
             except Exception as exc:
                 self._op_error.emit(str(exc))
 
@@ -210,11 +217,12 @@ class _FsPaneWidget(QGroupBox):
             size_item = QTableWidgetItem(size_txt)
             size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-            mtime_txt = (
-                datetime.datetime.fromtimestamp(entry.mtime).strftime("%Y-%m-%d %H:%M")
-                if entry.mtime > 0
-                else "—"
-            )
+            mtime_txt = "—"
+            if entry.mtime > 0:
+                try:
+                    mtime_txt = datetime.datetime.fromtimestamp(entry.mtime).strftime("%Y-%m-%d %H:%M")
+                except (OSError, OverflowError, ValueError):
+                    pass  # a date the partner sent that Windows cannot show
             time_item = QTableWidgetItem(mtime_txt)
 
             self.table.setItem(row, 0, name_item)
@@ -281,14 +289,15 @@ class _FsPaneWidget(QGroupBox):
             try:
                 for entry in sel:
                     await self.provider.delete(entry.path)
-                self._op_done.emit("delete")
             except Exception as exc:
                 self._op_error.emit(str(exc))
+            self._op_done.emit("delete")  # also after an error: some items may be gone
 
         self._submit(_do())
 
     def _show_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Lỗi thao tác tệp", message)
+        if self.isVisible():  # a closed window has nothing left to report
+            QMessageBox.warning(self, "Lỗi thao tác tệp", message)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.mimeData().hasUrls():
@@ -598,7 +607,10 @@ class FileTransferWindow(QDialog):
         self.chat_signal.emit("Bạn", txt, True)
 
         async def _send() -> None:
-            await self._send_chat_fn(txt)  # type: ignore[misc]
+            try:
+                await self._send_chat_fn(txt)  # type: ignore[misc]
+            except Exception as exc:
+                self.chat_signal.emit("⚠", f"Không gửi được: {txt} ({exc})", True)
 
         self._submit(_send())
 

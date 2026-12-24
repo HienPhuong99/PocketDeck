@@ -217,22 +217,28 @@ class AsyncBackend:
         self._thread.join(timeout=3.0)
 
     def _make_session_callbacks(self, peer: PeerInfo) -> SessionCallbacks:
+        def _is_shown() -> bool:
+            """Only the session in the window may draw, play sound or set the clipboard; others just move files."""
+            return self.decklink_session is not None and self.decklink_session.callbacks is cbs
+
         def _on_video(kind: int, _pts: int, _w: int, _h: int, data: bytes) -> None:
-            self.decoder.submit(data, is_config=(kind == VIDEO_KIND_CONFIG))
+            if _is_shown():
+                self.decoder.submit(data, is_config=(kind == VIDEO_KIND_CONFIG))
 
         def _on_audio(codec: int, rate: int, ch: int, _pts: int, raw: bytes) -> None:
-            if self.settings.get("audio", True):
+            if _is_shown() and self.settings.get("audio", True):
                 self.audio_rx.feed(codec, rate, ch, raw)
 
         def _on_chat(msg: dict[str, Any]) -> None:
             sender = str(msg.get("sender") or peer.device_name or "Đối tác")
             text = str(msg.get("text") or "")
             if text:
-                self.bridge.chat_received.emit(sender, text)
+                if _is_shown():  # the chat box answers the shown session
+                    self.bridge.chat_received.emit(sender, text)
                 self.bridge.hint.emit(f"💬 {sender}: {text[:42]}")
 
         def _on_clip(text: str) -> None:
-            if text and text != self._ignore_clip_echo:
+            if text and text != self._ignore_clip_echo and _is_shown():
                 self.bridge.clipboard_received.emit(text)
 
         def _on_prog(prog: TransferProgress) -> None:
@@ -251,7 +257,7 @@ class AsyncBackend:
                     self.audio_player.flush()
                     self.bridge.disconnected.emit(reason)
 
-        return SessionCallbacks(
+        cbs = SessionCallbacks(
             on_video=_on_video,
             on_audio=_on_audio,
             on_chat=_on_chat,
@@ -259,6 +265,7 @@ class AsyncBackend:
             on_transfer_progress=_on_prog,
             on_disconnected=_on_disc,
         )
+        return cbs
 
     def _on_inbound_session(self, session: DeckLinkSession) -> None:
         if self.decklink_session is None and self.scrcpy_session is None:
@@ -288,6 +295,8 @@ class AsyncBackend:
             await scrcpy.close("user_disconnect")
         self.decoder.reset()
         self.audio_player.flush()
+        if sess is not None or scrcpy is not None:
+            self.bridge.disconnected.emit("user_disconnect")
 
     async def connect_decklink_async(self, target: str, password: str, open_files: bool = False) -> None:
         await self.disconnect_active()
@@ -337,21 +346,21 @@ class AsyncBackend:
 
         if self.adb.scrcpy_server_path and self.adb.scrcpy_server_path.is_file():
             self.bridge.hint.emit(f"Đang khởi động phản chiếu scrcpy cho {serial}...")
+            scrcpy = ScrcpySession(
+                adb=self.adb,
+                serial=serial,
+                max_size=max(int(self.settings["width"]), int(self.settings["height"])),
+                max_fps=int(self.settings["fps"]),
+                bitrate_bps=int(self.settings["bitrate_mbps"]) * 1_000_000,
+                enable_audio=bool(self.settings.get("audio", True)),
+                on_video=lambda data, is_cfg, _w, _h: self.decoder.submit(data, is_config=is_cfg),
+                on_audio_pcm=lambda pcm: self.audio_rx.feed(AUDIO_CODEC_PCM16, 48000, 2, pcm)
+                if self.settings.get("audio", True)
+                else None,
+                on_clipboard=lambda txt: self.bridge.clipboard_received.emit(txt) if txt else None,
+                on_disconnected=self._on_scrcpy_disc,
+            )
             try:
-                scrcpy = ScrcpySession(
-                    adb=self.adb,
-                    serial=serial,
-                    max_size=max(int(self.settings["width"]), int(self.settings["height"])),
-                    max_fps=int(self.settings["fps"]),
-                    bitrate_bps=int(self.settings["bitrate_mbps"]) * 1_000_000,
-                    enable_audio=bool(self.settings.get("audio", True)),
-                    on_video=lambda data, is_cfg, _w, _h: self.decoder.submit(data, is_config=is_cfg),
-                    on_audio_pcm=lambda pcm: self.audio_rx.feed(AUDIO_CODEC_PCM16, 48000, 2, pcm)
-                    if self.settings.get("audio", True)
-                    else None,
-                    on_clipboard=lambda txt: self.bridge.clipboard_received.emit(txt) if txt else None,
-                    on_disconnected=self._on_scrcpy_disc,
-                )
                 await scrcpy.start()
                 self.scrcpy_session = scrcpy
                 self.active_label = scrcpy.device_name
@@ -365,6 +374,8 @@ class AsyncBackend:
                 return
             except Exception as exc:
                 log.warning("scrcpy stream start failed on %s: %s", serial, exc)
+                scrcpy.on_disconnected = None  # ADB file transfer goes on without it
+                await scrcpy.close("start_failed")
                 self.bridge.hint.emit(f"Chế độ ADB Truyền File sẵn sàng ({exc})")
 
         # Fallback: ADB File Transfer mode even if scrcpy stream is unavailable
@@ -515,6 +526,8 @@ class PhoneWindow(QWidget):
 
         # Dialogs & Recording
         self.file_win: FileTransferWindow | None = None
+        self._file_win_session: object = None
+        self._quitting = False
         self.recorder: Recorder | None = None
         self.tray: QSystemTrayIcon | None = None
 
@@ -573,6 +586,16 @@ class PhoneWindow(QWidget):
         bezel = max(7.0, min(12.0, pr.width() * 0.026))
         return pr.adjusted(bezel, bezel, -bezel, -bezel)
 
+    def _image_rect(self) -> QRectF:
+        """Where the phone picture is drawn: centred in the screen, with bars when the shapes differ."""
+        sr = self._screen_rect()
+        if self._qimage is None:
+            return sr
+        img_w, img_h = max(1, self._qimage.width()), max(1, self._qimage.height())
+        scale = min(sr.width() / img_w, sr.height() / img_h)
+        dw, dh = img_w * scale, img_h * scale
+        return QRectF(sr.x() + (sr.width() - dw) / 2.0, sr.y() + (sr.height() - dh) / 2.0, dw, dh)
+
     def _ensure_shadow_pixmap(self, pr: QRectF) -> QPixmap:
         key = (int(pr.width()), int(pr.height()))
         if self._shadow_pm is not None and self._shadow_cache_key == key:
@@ -627,11 +650,7 @@ class PhoneWindow(QWidget):
 
         if self._qimage is not None:
             self._standby_hits.clear()
-            img_w, img_h = self._qimage.width(), self._qimage.height()
-            scale = min(sr.width() / max(1, img_w), sr.height() / max(1, img_h))
-            dw, dh = img_w * scale, img_h * scale
-            target_rect = QRectF(sr.x() + (sr.width() - dw) / 2.0, sr.y() + (sr.height() - dh) / 2.0, dw, dh)
-            p.drawImage(target_rect, self._qimage)
+            p.drawImage(self._image_rect(), self._qimage)
         else:
             self._paint_standby_screen(p, sr)
 
@@ -900,6 +919,8 @@ class PhoneWindow(QWidget):
 
     # ------------------------------------------------------------------ Video & Session Callbacks
     def _on_video_frame(self, arr: np.ndarray | None, src_w: int, src_h: int) -> None:
+        if not self.backend.active_mode:
+            return  # decoded after the session ended
         if src_w > 0 and src_h > 0:
             self.src_size = (src_w, src_h)
             new_aspect = src_w / src_h
@@ -947,7 +968,9 @@ class PhoneWindow(QWidget):
             self.file_win.on_transfer_progress_threadsafe(prog)
 
     def _on_chat_received(self, sender: str, text: str) -> None:
-        if self.file_win is None:
+        if not self.backend.active_mode:
+            return  # the session ended meanwhile; the hint already showed the text
+        if self.file_win is None or not self.file_win.isVisible() or self._file_win_session is not self._session():
             self.open_file_transfer_window()
         if self.file_win is not None:
             self.file_win.on_incoming_chat_threadsafe(sender, text)
@@ -986,15 +1009,22 @@ class PhoneWindow(QWidget):
             dlg.rad_files.setChecked(True)
         dlg.exec()
 
+    def _session(self) -> object:
+        """What the file window sends to and reads from."""
+        return self.backend.decklink_session or self.backend.adb_xfer
+
     def open_file_transfer_window(self) -> None:
         if not self.backend.active_mode:
             self.open_connect_dialog(prefer_files=True)
             return
 
-        if self.file_win is not None and self.file_win.isVisible():
-            self.file_win.raise_()
-            self.file_win.activateWindow()
-            return
+        if self.file_win is not None:
+            if self.file_win.isVisible() and self._file_win_session is self._session():
+                self.file_win.raise_()
+                self.file_win.activateWindow()
+                return
+            self.file_win.close()  # it still talks to a session that has ended
+        self._file_win_session = self._session()
 
         local_fs = LocalFileSystem()
         dl_dir = str(self.settings["download_dir"])
@@ -1076,6 +1106,8 @@ class PhoneWindow(QWidget):
             saved = rec.stop()
             if saved:
                 self.show_hint(f"Đã lưu video: {saved[-1].name}")
+            else:
+                self.show_hint(f"Không lưu được video: {rec.error or 'chưa có hình'}")
             self.update()
             return
 
@@ -1085,6 +1117,7 @@ class PhoneWindow(QWidget):
         _, vids_dir = default_media_dirs()
         rec = Recorder(vids_dir, prefix="PocketDeck", audio=bool(self.settings.get("audio", True)))
         self.recorder = rec
+        rec.video(self.backend.decoder.last_frame)  # a still phone sends no frame until something moves
         self.backend.decoder.recorder = rec
         self.backend.audio_player.recorder = rec
         self.show_hint("Đang quay màn hình MP4 (Ctrl+R để dừng)")
@@ -1128,9 +1161,9 @@ class PhoneWindow(QWidget):
         super().leaveEvent(event)
 
     def _screen_norm(self, pos: QPointF) -> tuple[float, float]:
-        sr = self._screen_rect()
-        nx = max(0.0, min(1.0, (pos.x() - sr.left()) / max(1.0, sr.width())))
-        ny = max(0.0, min(1.0, (pos.y() - sr.top()) / max(1.0, sr.height())))
+        ir = self._image_rect()
+        nx = max(0.0, min(1.0, (pos.x() - ir.left()) / max(1.0, ir.width())))
+        ny = max(0.0, min(1.0, (pos.y() - ir.top()) / max(1.0, ir.height())))
         return nx, ny
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -1163,9 +1196,8 @@ class PhoneWindow(QWidget):
                     return
 
         # 4. Live touch on phone screen when connected & control enabled (unless Alt held to drag window)
-        sr = self._screen_rect()
         alt_drag = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-        if self._qimage is not None and self.control_enabled and not alt_drag and sr.contains(pos):
+        if self._qimage is not None and self.control_enabled and not alt_drag and self._image_rect().contains(pos):
             self._touching = True
             self._touch_pts = [pos]
             self._ripples.append((pos, time.monotonic()))
@@ -1218,7 +1250,7 @@ class PhoneWindow(QWidget):
                 self.settings.save()
             return
 
-        if self._qimage is not None and self.control_enabled and self._screen_rect().contains(event.position()):
+        if self._qimage is not None and self.control_enabled and self._image_rect().contains(event.position()):
             nx, ny = self._screen_norm(event.position())
             self.backend.send_scroll(nx, ny, *self.src_size, hscroll=delta_x / 120.0, vscroll=delta_y / 120.0)
 
@@ -1448,6 +1480,7 @@ class PhoneWindow(QWidget):
             self.activateWindow()
 
     def _quit_app(self) -> None:
+        self._quitting = True
         if self.tray is not None:
             self.tray.hide()
         self.close()
@@ -1456,6 +1489,11 @@ class PhoneWindow(QWidget):
             app.quit()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        to_tray = self.tray is not None and not QApplication.quitOnLastWindowClosed()
+        if to_tray and not self._quitting and not QApplication.instance().isSavingSession():
+            event.ignore()  # --tray: the app goes on in the tray, "Thoát" there ends it
+            self.hide()
+            return
         _set_keep_awake(False)
         self._tick_timer.stop()
         if self.recorder is not None:

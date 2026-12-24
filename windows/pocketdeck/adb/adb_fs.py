@@ -5,13 +5,25 @@ import asyncio
 import os
 import posixpath
 import shlex
+import shutil
 import time
 import uuid
 from pathlib import Path
 from typing import Callable
 
-from ..protocol.file_transfer import DirListing, FileSystemProvider, FsEntry, FsRoot, TransferProgress, collect_local_files
+from ..protocol.file_transfer import (
+    DirListing,
+    FileSystemProvider,
+    FsEntry,
+    FsRoot,
+    TransferProgress,
+    collect_local_files,
+    move_keeping_both,
+)
 from .manager import AdbManager
+
+# ponytail: one ceiling for every push/pull; adb itself fails when the phone goes away
+COPY_TIMEOUT = 6 * 3600.0
 
 
 def parse_android_stat_lines(output: str, parent_posix: str) -> list[FsEntry]:
@@ -113,7 +125,12 @@ class AdbFileSystem(FileSystemProvider):
         dst = posixpath.join(posixpath.dirname(clean_src), clean_name)
         await asyncio.to_thread(
             self.adb.run,
-            ["shell", f"mv {shlex.quote(clean_src)} {shlex.quote(dst)}"],
+            # `mv` alone replaces a file of that name, and moves into a folder of that name
+            [
+                "shell",
+                f"s={shlex.quote(clean_src)}; d={shlex.quote(dst)}; "
+                'if [ -e "$d" ] && ! [ "$s" -ef "$d" ]; then echo "Đã có mục cùng tên" >&2; exit 1; fi; mv "$s" "$d"',
+            ],
             self.serial,
             10.0,
             True,
@@ -137,6 +154,18 @@ class AdbTransferEngine:
     def _emit(self, p: TransferProgress) -> None:
         if self.on_progress is not None:
             self.on_progress(p)
+
+    async def _free_remote_path(self, wanted: str) -> str:
+        """`wanted`, or 'name (2).ext' when the phone already has a file of that name (`adb push` would replace it)."""
+        folder, name = posixpath.split(wanted)
+        stem, ext = posixpath.splitext(name)
+        script = (
+            f"d={shlex.quote(folder)}; s={shlex.quote(stem)}; e={shlex.quote(ext)}; "
+            'p="$d/$s$e"; n=1; while [ -e "$p" ]; do n=$((n+1)); p="$d/$s ($n)$e"; done; echo "FREE $n"'
+        )
+        proc = await asyncio.to_thread(self.adb.run, ["shell", script], self.serial, 15.0, True)
+        n = proc.stdout.decode("utf-8", "replace").rpartition("FREE ")[2].strip()
+        return f"{folder}/{stem} ({n}){ext}" if n.isdigit() and n != "1" else wanted
 
     async def send_items(self, local_paths: list[str | Path], remote_dest_dir: str = "/sdcard/Download/PocketDeck") -> list[TransferProgress]:
         expanded = await asyncio.to_thread(collect_local_files, local_paths)
@@ -164,11 +193,12 @@ class AdbTransferEngine:
                     10.0,
                     True,
                 )
+                remote_target = await self._free_remote_path(remote_target)
                 await asyncio.to_thread(
                     self.adb.run,
                     ["push", str(abs_path), remote_target],
                     self.serial,
-                    300.0,
+                    COPY_TIMEOUT,
                     True,
                 )
                 # Trigger Android MediaScanner so photos/videos show up in Gallery immediately
@@ -207,7 +237,8 @@ class AdbTransferEngine:
         for rpath in remote_paths:
             clean_r = rpath.replace("\\", "/")
             fname = posixpath.basename(clean_r.rstrip("/")) or "item"
-            local_target = dest / fname
+            # Pulled aside first: `adb pull` replaces a file of that name, and leaves half a file when it fails
+            tmp_dir = dest / f".pocketdeck-{uuid.uuid4().hex}"
             prog = TransferProgress(
                 xfer_id=uuid.uuid4().hex,
                 direction="receive",
@@ -219,13 +250,15 @@ class AdbTransferEngine:
             self._emit(prog)
             t0 = time.monotonic()
             try:
+                tmp_dir.mkdir()
                 await asyncio.to_thread(
                     self.adb.run,
-                    ["pull", clean_r, str(local_target)],
+                    ["pull", clean_r, str(tmp_dir / fname)],
                     self.serial,
-                    300.0,
+                    COPY_TIMEOUT,
                     True,
                 )
+                local_target = move_keeping_both(tmp_dir / fname, dest / fname)
                 total_sz = 0
                 if local_target.is_file():
                     total_sz = local_target.stat().st_size
@@ -242,6 +275,8 @@ class AdbTransferEngine:
             except Exception as exc:
                 prog.status = "error"
                 prog.error = str(exc)
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
             self._emit(prog)
             results.append(prog)
         return results

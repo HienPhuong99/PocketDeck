@@ -44,6 +44,7 @@ class Recorder:
         self._vs = None
         self._as = None
         self._size: tuple[int, int] | None = None
+        self._last_frame: av.VideoFrame | None = None
         self._audio_next: int | None = None
         self._thread = threading.Thread(target=self._run, name="pocketdeck-recorder", daemon=True)
         self._thread.start()
@@ -71,6 +72,7 @@ class Recorder:
             self._q.put(("a", pcm.copy(), time.perf_counter()))
 
     def stop(self) -> list[Path]:
+        self._q.put(("end", None, time.perf_counter()))
         self._q.put(None)
         self._thread.join(timeout=10.0)
         return [p for p in self.paths if p.exists()]
@@ -82,7 +84,10 @@ class Recorder:
                 if item is None:
                     break
                 kind, data, t = item
-                if kind == "v":
+                if kind == "end":
+                    if self._last_frame is not None:  # the screen was still: show it until the end
+                        self._encode_video(self._last_frame, t)
+                elif kind == "v":
                     self._encode_video(data, t)  # type: ignore[arg-type]
                 elif self._out is not None:
                     self._encode_audio(data, t)  # type: ignore[arg-type]
@@ -99,10 +104,13 @@ class Recorder:
 
     def _open(self, w: int, h: int, t: float) -> None:
         part = len(self.paths) + 1
-        suffix = f" ({part})" if part > 1 else ""
-        name = f"{self.prefix} {self.stamp}{suffix}.mp4"
         self.folder.mkdir(parents=True, exist_ok=True)
-        path = self.folder / name
+        while True:
+            suffix = f" ({part})" if part > 1 else ""
+            path = self.folder / f"{self.prefix} {self.stamp}{suffix}.mp4"
+            if not path.exists():
+                break
+            part += 1
         out = av.open(str(path), "w", options={"movflags": MOVFLAGS, "flush_packets": "1"})
         vs = out.add_stream(
             "libx264",
@@ -151,6 +159,7 @@ class Recorder:
         for p in self._vs.encode(f):
             self._out.mux(p)
         self.frames += 1
+        self._last_frame = frame
 
     def _encode_audio(self, pcm: np.ndarray, t: float) -> None:
         start = int((t - self._part_t0) * OUTPUT_RATE) - len(pcm)
