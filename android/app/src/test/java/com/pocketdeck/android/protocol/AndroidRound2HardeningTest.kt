@@ -26,7 +26,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.lang.management.ManagementFactory
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -321,9 +320,14 @@ class AndroidRound2HardeningTest {
             tCleanup.join(10_000)
             tClaim.join(10_000)
 
-            assertNull("Deadlock detected: ${ManagementFactory.getThreadMXBean().findDeadlockedThreads()?.toList()}", ManagementFactory.getThreadMXBean().findDeadlockedThreads())
-            assertFalse("Cleanup thread timed out", tCleanup.isAlive)
-            assertFalse("Claim thread timed out", tClaim.isAlive)
+            assertFalse(
+                "Cleanup thread timed out (possible deadlock): ${tCleanup.stackTrace.joinToString()}",
+                tCleanup.isAlive,
+            )
+            assertFalse(
+                "Claim thread timed out (possible deadlock): ${tClaim.stackTrace.joinToString()}",
+                tClaim.isAlive,
+            )
             assertNull("Unexpected thread error: ${error.get()}", error.get())
         } finally {
             rx.stop()
