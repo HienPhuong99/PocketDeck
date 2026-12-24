@@ -1,6 +1,7 @@
 package com.pocketdeck.android.protocol
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class PeerInfo(
@@ -120,6 +122,11 @@ class DeckLinkSession(
         val m = params.toMutableMap()
         m["action"] = action
         sendJson(DeckLinkFraming.CH_CONTROL, m)
+    }
+
+    /** Sends without waiting, in the order of the calls: each one queues for [writeMutex] before this returns. */
+    fun postControl(action: String, params: Map<String, Any?> = emptyMap()) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { runCatching { sendControl(action, params) } }
     }
 
     suspend fun sendVideo(kind: Int, ptsUs: Long, width: Int, height: Int, h264AnnexB: ByteArray) {
@@ -292,6 +299,7 @@ class DeckLinkHostServer(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val rateLimiter = AuthRateLimiter()
+    private val pendingAuth = ConcurrentHashMap<String, Int>() // handshakes in progress per IP
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     val sessions: MutableSet<DeckLinkSession> = Collections.synchronizedSet(mutableSetOf())
@@ -355,7 +363,10 @@ class DeckLinkHostServer(
 
     private fun handleClient(sock: Socket) {
         val remoteIp = sock.inetAddress?.hostAddress ?: "0.0.0.0"
+        // Each handshake blocks a thread of Dispatchers.IO, which the whole app shares (64 threads)
+        val pending = pendingAuth.merge(remoteIp, 1, Int::plus) ?: 1
         try {
+            if (pending > MAX_PENDING_AUTH) throw ProtocolException("Too many handshakes from $remoteIp")
             sock.tcpNoDelay = true
             sock.soTimeout = 15_000
             val input = DataInputStream(BufferedInputStream(sock.getInputStream(), 64 * 1024))
@@ -391,16 +402,17 @@ class DeckLinkHostServer(
             val password = passwordProvider()
             val expectedClientProof = DeckLinkFraming.computeAuthProof(password, serverNonce, clientNonce, "client")
 
-            if (!DeckLinkFraming.verifyAuthProof(expectedClientProof, auth.strVal("proof"))) {
-                val locked = rateLimiter.recordFailure(remoteIp)
-                val msg = if (locked) "Quá nhiều lần thử sai. Tạm khoá 60 giây." else "Sai mật khẩu phiên (6 chữ số)."
+            val proofOk = rateLimiter.attempt(remoteIp) {
+                DeckLinkFraming.verifyAuthProof(expectedClientProof, auth.strVal("proof"))
+            }
+            if (proofOk != true) {
+                val msg = if (rateLimiter.isLocked(remoteIp)) "Quá nhiều lần thử sai. Tạm khoá 60 giây." else "Sai mật khẩu phiên (6 chữ số)."
                 output.write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 1L, DeckLinkFraming.packJson(mapOf("op" to "auth_fail", "error" to msg))))
                 output.flush()
                 sock.close()
                 return
             }
 
-            rateLimiter.recordSuccess(remoteIp)
             val (sw, sh) = screenSizeProvider()
             val srvProof = DeckLinkFraming.computeAuthProof(password, serverNonce, clientNonce, "server")
             val okResp = mapOf<String, Any?>(
@@ -453,6 +465,12 @@ class DeckLinkHostServer(
             sessionRef.startReader()
         } catch (_: Exception) {
             runCatching { sock.close() }
+        } finally {
+            pendingAuth.computeIfPresent(remoteIp) { _, n -> if (n > 1) n - 1 else null }
         }
+    }
+
+    private companion object {
+        const val MAX_PENDING_AUTH = 5
     }
 }

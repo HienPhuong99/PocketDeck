@@ -66,7 +66,8 @@ class WebFilePortal(
             while (running.get() && !srv.isClosed) {
                 try {
                     val client = srv.accept()
-                    pool.execute { handleClient(client) }
+                    // A bad request or a dropped connection must end here: uncaught, it would crash the whole app
+                    pool.execute { runCatching { handleClient(client) } }
                 } catch (_: SocketException) {
                     break
                 } catch (_: Exception) {
@@ -152,14 +153,14 @@ class WebFilePortal(
             }
 
             val remoteIp = s.inetAddress?.hostAddress ?: "unknown"
-            if (pinLimiter.isLocked(remoteIp)) {
+            val pinOk = pinLimiter.attempt(remoteIp) { checkPin(headers, query) }
+            if (pinOk == null) {
                 val err = gson.toJson(mapOf("error" to "Nhập sai PIN quá nhiều lần, thử lại sau 60 giây"))
                     .toByteArray(Charsets.UTF_8)
                 writeResponse(out, 429, "Too Many Requests", "application/json; charset=utf-8", err)
                 return
             }
-            if (!checkPin(headers, query)) {
-                pinLimiter.recordFailure(remoteIp)
+            if (!pinOk) {
                 val err = gson.toJson(mapOf("error" to "Sai mã PIN 4 số")).toByteArray(Charsets.UTF_8)
                 writeResponse(out, 401, "Unauthorized", "application/json; charset=utf-8", err)
                 return
@@ -184,23 +185,30 @@ class WebFilePortal(
                 method == "POST" && path == "/api/upload" -> {
                     val rawName = query["name"] ?: headers["x-file-name"]?.let { URLDecoder.decode(it, "UTF-8") } ?: "upload.bin"
                     val cleanName = File(rawName.replace('\\', '/')).name.ifEmpty { "upload.bin" }
-                    val contentLen = headers["content-length"]?.toLongOrNull() ?: 0L
-                    val dest = PathSafety.safeResolveUnder(sharedDir, cleanName)
-                    val tmp = File(dest.parentFile, dest.name + PART_SUFFIX)
-
-                    FileOutputStream(tmp).use { fos ->
-                        val buf = ByteArray(64 * 1024)
+                    val contentLen = headers["content-length"]?.toLongOrNull() ?: -1L
+                    val wanted = PathSafety.safeResolveUnder(sharedDir, cleanName)
+                    val tmp = File.createTempFile("web-", PART_SUFFIX, wanted.parentFile)
+                    val dest = try {
                         var remaining = contentLen
-                        while (remaining > 0L) {
-                            val n = ins.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-                            if (n <= 0) break
-                            fos.write(buf, 0, n)
-                            remaining -= n
+                        FileOutputStream(tmp).use { fos ->
+                            val buf = ByteArray(64 * 1024)
+                            while (remaining > 0L) {
+                                val n = ins.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+                                if (n <= 0) break
+                                fos.write(buf, 0, n)
+                                remaining -= n
+                            }
+                            fos.fd.sync()
                         }
-                        fos.fd.sync()
+                        if (remaining == 0L) moveKeepingBoth(tmp, wanted) else null
+                    } finally {
+                        tmp.delete() // still there only if the upload was cut off or could not be saved
                     }
-                    if (dest.exists()) dest.delete()
-                    tmp.renameTo(dest)
+                    if (dest == null) {
+                        val err = gson.toJson(mapOf("error" to "Tệp gửi lên không đầy đủ")).toByteArray(Charsets.UTF_8)
+                        writeResponse(out, 400, "Bad Request", "application/json; charset=utf-8", err)
+                        return
+                    }
                     onFileUploaded?.invoke(dest)
                     val ok = gson.toJson(mapOf("ok" to true, "name" to dest.name, "size" to dest.length()))
                         .toByteArray(Charsets.UTF_8)

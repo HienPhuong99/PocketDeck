@@ -358,6 +358,13 @@ class AuthRateLimiter(
         return false
     }
 
+    /** Checks one guess, or returns null when [ip] is locked. Atomic, so parallel guesses cannot slip past the lock. */
+    @Synchronized
+    fun attempt(ip: String, check: () -> Boolean): Boolean? {
+        if (isLocked(ip)) return null
+        return check().also { ok -> if (ok) recordSuccess(ip) else recordFailure(ip) }
+    }
+
     @Synchronized
     fun recordSuccess(ip: String) {
         failures.remove(ip)

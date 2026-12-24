@@ -23,6 +23,7 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -544,7 +545,7 @@ internal class RtspConnection(
             audio = null
         }
         if (110 in types) {
-            mirror?.stop()
+            if (mirror?.stop() == true) rx.eventsSink.onClientDisconnected()
             mirror = null
         }
         if (types.isEmpty()) {
@@ -553,23 +554,23 @@ internal class RtspConnection(
         }
     }
 
+    /** Returns whether a mirror was still running. */
     @Synchronized
-    fun stopMirrorAndAudio() {
-        mirror?.stop()
+    fun stopMirrorAndAudio(): Boolean {
+        val wasLive = mirror?.stop() == true
         mirror = null
         audio?.stop()
         audio = null
+        return wasLive
     }
 
     @Synchronized
     fun cleanup() {
         if (cleanedUp) return
         cleanedUp = true
-        val hadMirror = mirror != null
         timing?.stop()
         timing = null
-        stopMirrorAndAudio()
-        if (hadMirror) {
+        if (stopMirrorAndAudio()) {
             rx.eventsSink.onClientDisconnected()
         }
     }
@@ -629,6 +630,8 @@ private class MirrorTcpServer(
     private var job: Job? = null
     private var pendingSpsPps: ByteArray? = null
     private var checkedFirstPacket = false
+    // Its end is reported once, and not at all when another phone takes the screen over
+    private val ended = AtomicBoolean(false)
 
     fun start(): Int {
         val srv = ServerSocket(0)
@@ -662,7 +665,7 @@ private class MirrorTcpServer(
                     sock.close()
                 } catch (_: Exception) {
                 }
-                events.onClientDisconnected()
+                if (ended.compareAndSet(false, true)) events.onClientDisconnected()
             }
         }
         return srv.localPort
@@ -732,7 +735,9 @@ private class MirrorTcpServer(
         }
     }
 
-    fun stop() {
+    /** Returns whether it was still running. */
+    fun stop(): Boolean {
+        val wasLive = ended.compareAndSet(false, true)
         job?.cancel()
         job = null
         try {
@@ -743,6 +748,7 @@ private class MirrorTcpServer(
             server?.close()
         } catch (_: Exception) {
         }
+        return wasLive
     }
 }
 
