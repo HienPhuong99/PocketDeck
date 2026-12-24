@@ -406,7 +406,7 @@ internal class RtspConnection(
 
         if ("application/x-apple-binary-plist" in ct && req.body.isNotEmpty()) {
             val parsed = runCatching { BinaryPlist.parseDict(req.body) }.getOrDefault(emptyMap())
-            val qualifiers = (parsed["qualifier"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            val qualifiers = (parsed["qualifier"] as? List<*>)?.filterIsInstance<String>().orEmpty()
             if ("txtAirPlay" in qualifiers) {
                 res["txtAirPlay"] = AirPlayConstants.txtBytes(
                     AirPlayConstants.airplayTxt(cfg.deviceId, rx.identity.publicKeyHex, cfg.enableHevc)
@@ -487,9 +487,9 @@ internal class RtspConnection(
         val ekey = plist["ekey"] as? ByteArray
         val eiv = plist["eiv"] as? ByteArray
         if (ekey != null && eiv != null) {
-            val clientName = plist["name"]?.toString() ?: "iPhone"
-            val model = plist["model"]?.toString() ?: ""
-            val osVer = plist["osVersion"]?.toString() ?: ""
+            val clientName = plist["name"] as? String ?: "iPhone"
+            val model = plist["model"] as? String ?: ""
+            val osVer = plist["osVersion"] as? String ?: ""
             rx.eventsSink.onClientConnecting(clientName, model, osVer, remoteIp)
 
             var rawAes = fairPlay.decrypt(ekey)

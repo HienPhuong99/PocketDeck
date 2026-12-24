@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets
  */
 object BinaryPlist {
     private val MAGIC = "bplist00".toByteArray(StandardCharsets.US_ASCII)
+    private const val MAX_EXPANDED_SIZE = 200_000  // AirPlay messages are a few KB
 
     fun parse(data: ByteArray): Any? {
         require(data.size >= 40) { "Binary plist too short (${data.size} bytes)" }
@@ -53,17 +54,17 @@ object BinaryPlist {
             }
         }
 
-        // Each object is read once and shared: lists that point to the same list ten times each
-        // would otherwise turn a 100-byte request into millions of objects
-        val seen = arrayOfNulls<Any>(numObjects)
-        lateinit var readNew: (Int, Int) -> Any?
+        // Counts every object and byte each time it is referenced, so a small body whose lists name
+        // the same list over and over is refused instead of growing into millions of objects
+        var budget = MAX_EXPANDED_SIZE
+        fun spend(cost: Int) {
+            require(cost <= budget) { "bplist expands to too much data" }
+            budget -= cost
+        }
 
         fun readObject(objIdx: Int, depth: Int): Any? {
             require(depth < 64 && objIdx in 0 until numObjects) { "Invalid bplist object graph" }
-            return seen[objIdx] ?: readNew(objIdx, depth).also { seen[objIdx] = it }
-        }
-
-        readNew = fun(objIdx: Int, depth: Int): Any? {
+            spend(1)
             var pos = offsets[objIdx]
             requireBytes(pos, 1L)
             val marker = data[pos].toInt() and 0xFF
@@ -71,7 +72,7 @@ object BinaryPlist {
             val kind = (marker ushr 4) and 0x0F
             val info = marker and 0x0F
 
-            fun readCount(): Int {
+            fun readLength(): Int {
                 if (info != 0x0F) return info
                 requireBytes(pos, 1L)
                 val intMarker = data[pos].toInt() and 0xFF
@@ -86,6 +87,8 @@ object BinaryPlist {
                 pos += byteCount
                 return v.toInt()
             }
+
+            fun readCount(): Int = readLength().also { spend(it) }
 
             return when (kind) {
                 0x0 -> when (info) {
