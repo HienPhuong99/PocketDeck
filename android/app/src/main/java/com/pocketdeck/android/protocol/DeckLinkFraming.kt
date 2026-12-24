@@ -20,7 +20,7 @@ class AuthenticationException(message: String) : ProtocolException(message)
 
 object DeckLinkFraming {
     val MAGIC = byteArrayOf(0x50, 0x44) // "PD"
-    const val PROTOCOL_VERSION: Int = 1
+    const val PROTOCOL_VERSION: Int = 2
     const val HEADER_SIZE: Int = 12
     const val MAX_FRAME_SIZE: Int = 8 * 1024 * 1024
 
@@ -109,9 +109,16 @@ object DeckLinkFraming {
         serverNonce: ByteArray,
         clientNonce: ByteArray,
         role: String
+    ): String = computeAuthProof(password.trim().toByteArray(Charsets.UTF_8), serverNonce, clientNonce, role)
+
+    /** Sessions pass the CPace secret as [key]. */
+    fun computeAuthProof(
+        key: ByteArray,
+        serverNonce: ByteArray,
+        clientNonce: ByteArray,
+        role: String
     ): String {
         require(serverNonce.size == 32 && clientNonce.size == 32) { "Nonces must be 32 bytes each" }
-        val key = password.trim().toByteArray(Charsets.UTF_8)
         val roleBytes = role.toByteArray(Charsets.US_ASCII)
         val msg = ByteArray(serverNonce.size + clientNonce.size + roleBytes.size)
         System.arraycopy(serverNonce, 0, msg, 0, serverNonce.size)
@@ -127,11 +134,14 @@ object DeckLinkFraming {
     }
 
     /** RFC 5869 HKDF-SHA256 matching Python `derive_session_key` byte-for-byte. */
-    fun deriveSessionKey(password: String, serverNonce: ByteArray, clientNonce: ByteArray): ByteArray {
+    fun deriveSessionKey(password: String, serverNonce: ByteArray, clientNonce: ByteArray): ByteArray =
+        deriveSessionKey(password.trim().toByteArray(Charsets.UTF_8), serverNonce, clientNonce)
+
+    /** Sessions pass the CPace secret as [ikm]. */
+    fun deriveSessionKey(ikm: ByteArray, serverNonce: ByteArray, clientNonce: ByteArray): ByteArray {
         val salt = ByteArray(serverNonce.size + clientNonce.size)
         System.arraycopy(serverNonce, 0, salt, 0, serverNonce.size)
         System.arraycopy(clientNonce, 0, salt, serverNonce.size, clientNonce.size)
-        val ikm = password.trim().toByteArray(Charsets.UTF_8)
         val prk = hmacSha256(salt, ikm)
         val info = "PocketDeck-v1-SessionKey".toByteArray(Charsets.US_ASCII)
         val expandInput = ByteArray(info.size + 1)
@@ -177,7 +187,10 @@ object DeckLinkFraming {
         }
         val ver = hdr[2].toInt() and 0xFF
         if (ver != PROTOCOL_VERSION) {
-            throw ProtocolException("Unsupported DeckLink version: $ver")
+            throw ProtocolException(
+                "Hai ứng dụng khác phiên bản (đối tác dùng DeckLink v$ver, máy này dùng v$PROTOCOL_VERSION). " +
+                    "Hãy cập nhật cả hai ứng dụng."
+            )
         }
         val channel = hdr[3].toInt() and 0xFF
         val hb = ByteBuffer.wrap(hdr, 4, 8).order(ByteOrder.BIG_ENDIAN)

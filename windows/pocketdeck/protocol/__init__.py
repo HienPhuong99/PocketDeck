@@ -1,4 +1,4 @@
-"""DeckLink v1 protocol package."""
+"""DeckLink v2 protocol package."""
 from .framing import (
     AUDIO_CODEC_AAC,
     AUDIO_CODEC_OPUS,

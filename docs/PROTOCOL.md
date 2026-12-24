@@ -1,6 +1,6 @@
-# Đặc tả Kỹ thuật Giao thức DeckLink v1 (`PROTOCOL.md`)
+# Đặc tả Kỹ thuật Giao thức DeckLink v2 (`PROTOCOL.md`)
 
-Giao thức **DeckLink v1** là giao thức nhị phân đa kênh chạy trên một kết nối TCP duy nhất (mặc định cổng `7200`, tự động cấp phát nếu bận), dùng chung giữa **PocketDeck for Windows (Python)** và **PocketDeck for Android (Kotlin)**.
+Giao thức **DeckLink v2** là giao thức nhị phân đa kênh chạy trên một kết nối TCP duy nhất (mặc định cổng `7200`, tự động cấp phát nếu bận), dùng chung giữa **PocketDeck for Windows (Python)** và **PocketDeck for Android (Kotlin)**.
 
 ---
 
@@ -39,14 +39,14 @@ Mọi thông điệp trên kết nối TCP đều tuân theo header cố định
 
 Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
 - `magic` (2 bytes): `b"PD"` (`0x50 0x44`)
-- `version` (1 byte, `uint8`): `0x01`
+- `version` (1 byte, `uint8`): `0x02`. Gặp số khác thì ngắt kết nối và báo người dùng cập nhật cả hai ứng dụng; không lùi về v1.
 - `channel` (1 byte, `uint8`): Mã kênh logic
 - `seq` (4 bytes, `uint32` big-endian): Số thứ tự gói tin tăng dần bắt đầu từ `0` trên mỗi chiều gửi
 - `length` (4 bytes, `uint32` big-endian): Độ dài payload (tối đa `8_388_608` bytes = 8 MiB)
 
 > Tổng header cố định = **12 bytes** (`struct.Struct(">2sBBII")`).
 > Sau bước xác thực thành công, toàn bộ payload có `channel != CH_AUTH` được mã hoá bằng **AES-256-GCM** với:
-> - `session_key = HKDF-SHA256(ikm=password_utf8, salt=server_nonce || client_nonce, info=b"PocketDeck-v1-SessionKey", len=32)`
+> - `session_key = HKDF-SHA256(ikm=ISK, salt=server_nonce || client_nonce, info=b"PocketDeck-v1-SessionKey", len=32)`
 > - `nonce (12 bytes) = direction_prefix (4 bytes: b"C2S\x00" hoặc b"S2C\x00") || uint64_be(seq)`
 > - Nhờ dùng `seq` chống phát lại (replay protection) và GCM tag 16 bytes ở cuối payload, mọi gói điều khiển & truyền file đều được bảo vệ toàn vẹn và bí mật trên Wi-Fi công cộng!
 
@@ -56,7 +56,7 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
 
 | Mã | Tên kênh | Định dạng Payload (trước khi bọc AES-GCM) | Mô tả |
 |---|---|---|---|
-| `0x01` | `CH_AUTH` | UTF-8 JSON | Bắt tay phiên bản, trao đổi `nonce` 32-byte, xác thực HMAC-SHA256 của mật khẩu + thông tin thiết bị. |
+| `0x01` | `CH_AUTH` | UTF-8 JSON | Bắt tay phiên bản, trao đổi `nonce` 32-byte, trao đổi khoá CPace theo mật khẩu, xác nhận bằng HMAC-SHA256 + thông tin thiết bị. |
 | `0x02` | `CH_CONTROL` | UTF-8 JSON | Sự kiện điều khiển: `tap`, `long_press`, `swipe`, `touch_down`, `touch_move`, `touch_up`, `scroll`, `key`, `text` (hỗ trợ đầy đủ Unicode Tiếng Việt), `global_action` (`back`, `home`, `recents`, `notifications`, `lock`), `quality_request`, `ping`/`pong`. |
 | `0x03` | `CH_VIDEO` | Binary (`uint8 kind` + `uint64 pts_us` + `uint16 width` + `uint16 height` + Annex-B H.264 bytes) | `kind=1`: SPS/PPS config + kích thước khung hình; `kind=0`: H.264 access unit độ trễ thấp. |
 | `0x04` | `CH_AUDIO` | Binary (`uint8 codec` + `uint32 sample_rate` + `uint8 channels` + `uint64 pts_us` + audio bytes) | `codec=1`: PCM S16LE; `codec=2`: Opus; `codec=3`: AAC. |
@@ -73,17 +73,18 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
    ```json
    {
      "op": "hello",
-     "version": 1,
+     "version": 2,
      "device_id": "148293501",
      "device_name": "Pixel 8 Pro",
      "platform": "android",
      "server_nonce": "<64-char hex = 32 random bytes>",
+     "share": "<64-char hex = điểm X25519 Ys>",
      "capabilities": ["video", "audio", "control", "file_transfer", "chat", "clipboard"]
    }
    ```
 2. **Client → Server (`auth`)**:
    - Client sinh `client_nonce` (32 random bytes).
-   - Tính `proof = HMAC-SHA256(key = password.encode("utf-8"), msg = bytes.fromhex(server_nonce) + bytes.fromhex(client_nonce) + b"client")`.
+   - Tính `ISK` (xem dưới), rồi `proof = HMAC-SHA256(key = ISK, msg = bytes.fromhex(server_nonce) + bytes.fromhex(client_nonce) + b"client")`.
    ```json
    {
      "op": "auth",
@@ -91,13 +92,14 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
      "client_name": "Windows-PC",
      "platform": "windows",
      "client_nonce": "<64-char hex>",
+     "share": "<64-char hex = điểm X25519 Yc>",
      "proof": "<64-char hex>",
      "requested": ["video", "audio", "control", "file_transfer", "chat", "clipboard"]
    }
    ```
 3. **Server → Client (`auth_result`)**:
    - Server kiểm tra `proof` bằng so sánh thời gian hằng số (`hmac.compare_digest` / `MessageDigest.isEqual`). Sau tối đa 5 lần sai liên tiếp từ cùng IP trong 60 giây, Server tạm khoá IP đó 60 giây chống dò mật khẩu 6 số!
-   - Nếu đúng, Server gửi `server_proof = HMAC-SHA256(key = password, msg = server_nonce + client_nonce + b"server")`:
+   - Nếu đúng, Server gửi `server_proof = HMAC-SHA256(key = ISK, msg = server_nonce + client_nonce + b"server")`:
    ```json
    {
      "op": "auth_ok",
@@ -107,6 +109,13 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
    }
    ```
    - Từ gói tin tiếp theo trở đi (`seq` tiếp theo trên cả 2 chiều), chế độ mã hoá phiên **AES-256-GCM** lập tức kích hoạt!
+
+**Khoá chung `ISK` (CPace, bộ `CPACE-X25519-SHA512`, `draft-irtf-cfrg-cpace-20`)**
+- `PRS = password.strip().encode("utf-8")`, `CI = b"PocketDeck-v2"`, `sid = server_nonce`.
+- Mỗi kết nối, mỗi bên sinh số bí mật 32 byte mới `y`, tính `g` từ mật khẩu (Elligator2) và gửi `share = X25519(y, g)`.
+- `K = X25519(y, share của bên kia)`. `ISK` (64 byte) tính theo thứ tự client trước, server sau, với `ADa = client_nonce`, `ADb = server_nonce`.
+- `share` hoặc `client_nonce` sai độ dài, hex hỏng, hay `K` toàn số 0 đều bị từ chối; phía server tính là một lần sai mật khẩu.
+- Mã: `windows/pocketdeck/protocol/cpace.py` và `android/.../protocol/CPace.kt`, cùng được kiểm bằng số kiểm B.1 của bản nháp.
 
 ---
 

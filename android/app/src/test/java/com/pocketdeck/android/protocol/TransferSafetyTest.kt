@@ -98,10 +98,14 @@ class TransferSafetyTest {
                     val input = DataInputStream(s.getInputStream())
                     val hello = DeckLinkFraming.unpackJson(DeckLinkFraming.readFrame(input).payload)
                     val nonce = DeckLinkFraming.randomNonce()
-                    val proof = DeckLinkFraming.computeAuthProof(
-                        "%06d".format(guess), DeckLinkFraming.fromHex(hello.strVal("server_nonce")), nonce, "client",
+                    val sid = DeckLinkFraming.fromHex(hello.strVal("server_nonce"))
+                    val serverShare = DeckLinkFraming.fromHex(hello.strVal("share"))
+                    val (scalar, share) = CPace.newShare("%06d".format(guess), sid)
+                    val secret = CPace.sessionSecret(sid, CPace.scalarMult(scalar, serverShare), share, nonce, serverShare, sid)
+                    val auth = mapOf(
+                        "op" to "auth", "client_nonce" to DeckLinkFraming.toHex(nonce), "share" to DeckLinkFraming.toHex(share),
+                        "proof" to DeckLinkFraming.computeAuthProof(secret, sid, nonce, "client"),
                     )
-                    val auth = mapOf("op" to "auth", "client_nonce" to DeckLinkFraming.toHex(nonce), "proof" to proof)
                     s.getOutputStream().write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 0L, DeckLinkFraming.packJson(auth)))
                     DeckLinkFraming.unpackJson(DeckLinkFraming.readFrame(input).payload).strVal("op") == "auth_ok"
                 }.getOrDefault(false)

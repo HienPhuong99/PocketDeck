@@ -209,13 +209,22 @@ object DeckLinkConnector {
                 throw ProtocolException("Expected CH_AUTH hello from server")
             }
             val hello = DeckLinkFraming.unpackJson(helloFrame.payload)
+            if (hello.strVal("op") == "auth_fail") throw AuthenticationException(hello.strVal("error")) // locked out
             if (hello.strVal("op") != "hello" || hello.longVal("version").toInt() != DeckLinkFraming.PROTOCOL_VERSION) {
                 throw ProtocolException("Incompatible DeckLink server hello")
             }
 
             val serverNonce = DeckLinkFraming.fromHex(hello.strVal("server_nonce"))
+            val serverShare = DeckLinkFraming.fromHex(hello.strVal("share"))
             val clientNonce = DeckLinkFraming.randomNonce()
-            val proof = DeckLinkFraming.computeAuthProof(password, serverNonce, clientNonce, "client")
+            val (scalar, clientShare) = CPace.newShare(password, serverNonce)
+            val point = try {
+                CPace.scalarMult(scalar, serverShare)
+            } catch (e: IllegalArgumentException) {
+                throw ProtocolException("Invalid key share from server", e)
+            }
+            val secret = CPace.sessionSecret(serverNonce, point, clientShare, clientNonce, serverShare, serverNonce)
+            val proof = DeckLinkFraming.computeAuthProof(secret, serverNonce, clientNonce, "client")
 
             // 2. Send client auth (seq 0)
             val authReq = mapOf<String, Any?>(
@@ -224,6 +233,7 @@ object DeckLinkConnector {
                 "client_name" to clientName,
                 "platform" to platform,
                 "client_nonce" to DeckLinkFraming.toHex(clientNonce),
+                "share" to DeckLinkFraming.toHex(clientShare),
                 "proof" to proof,
                 "requested" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard")
             )
@@ -240,14 +250,14 @@ object DeckLinkConnector {
                 throw AuthenticationException(res.strVal("error").ifEmpty { "Sai mật khẩu kết nối" })
             }
 
-            val expectedSrv = DeckLinkFraming.computeAuthProof(password, serverNonce, clientNonce, "server")
+            val expectedSrv = DeckLinkFraming.computeAuthProof(secret, serverNonce, clientNonce, "server")
             if (!DeckLinkFraming.verifyAuthProof(expectedSrv, res.strVal("server_proof"))) {
                 throw AuthenticationException("Xác thực hai chiều với thiết bị đối tác thất bại")
             }
 
             // Clear read timeout once authenticated so idle sessions stay open
             sock.soTimeout = 0
-            val sessionKey = DeckLinkFraming.deriveSessionKey(password, serverNonce, clientNonce)
+            val sessionKey = DeckLinkFraming.deriveSessionKey(secret, serverNonce, clientNonce)
             val cipher = SessionCipher(
                 sessionKey,
                 sendDir = DeckLinkFraming.DIR_CLIENT_TO_SERVER,
@@ -381,6 +391,7 @@ class DeckLinkHostServer(
             }
 
             val serverNonce = DeckLinkFraming.randomNonce()
+            val (scalar, serverShare) = CPace.newShare(passwordProvider(), serverNonce)
             val hello = mapOf<String, Any?>(
                 "op" to "hello",
                 "version" to DeckLinkFraming.PROTOCOL_VERSION,
@@ -388,6 +399,7 @@ class DeckLinkHostServer(
                 "device_name" to deviceName,
                 "platform" to platform,
                 "server_nonce" to DeckLinkFraming.toHex(serverNonce),
+                "share" to DeckLinkFraming.toHex(serverShare),
                 "capabilities" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard")
             )
             output.write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 0L, DeckLinkFraming.packJson(hello)))
@@ -398,12 +410,19 @@ class DeckLinkHostServer(
             val auth = DeckLinkFraming.unpackJson(authFrame.payload)
             if (auth.strVal("op") != "auth") throw ProtocolException("Invalid auth op")
 
-            val clientNonce = DeckLinkFraming.fromHex(auth.strVal("client_nonce"))
-            val password = passwordProvider()
-            val expectedClientProof = DeckLinkFraming.computeAuthProof(password, serverNonce, clientNonce, "client")
-
+            var clientNonce = ByteArray(0)
+            var secret = ByteArray(0)
             val proofOk = rateLimiter.attempt(remoteIp) {
-                DeckLinkFraming.verifyAuthProof(expectedClientProof, auth.strVal("proof"))
+                try {
+                    clientNonce = DeckLinkFraming.fromHex(auth.strVal("client_nonce"))
+                    val clientShare = DeckLinkFraming.fromHex(auth.strVal("share"))
+                    val point = CPace.scalarMult(scalar, clientShare)
+                    secret = CPace.sessionSecret(serverNonce, point, clientShare, clientNonce, serverShare, serverNonce)
+                    val expected = DeckLinkFraming.computeAuthProof(secret, serverNonce, clientNonce, "client")
+                    DeckLinkFraming.verifyAuthProof(expected, auth.strVal("proof"))
+                } catch (_: IllegalArgumentException) { // malformed input counts as a wrong guess
+                    false
+                }
             }
             if (proofOk != true) {
                 val msg = if (rateLimiter.isLocked(remoteIp)) "Quá nhiều lần thử sai. Tạm khoá 60 giây." else "Sai mật khẩu phiên (6 chữ số)."
@@ -414,7 +433,7 @@ class DeckLinkHostServer(
             }
 
             val (sw, sh) = screenSizeProvider()
-            val srvProof = DeckLinkFraming.computeAuthProof(password, serverNonce, clientNonce, "server")
+            val srvProof = DeckLinkFraming.computeAuthProof(secret, serverNonce, clientNonce, "server")
             val okResp = mapOf<String, Any?>(
                 "op" to "auth_ok",
                 "server_proof" to srvProof,
@@ -425,7 +444,7 @@ class DeckLinkHostServer(
             output.flush()
 
             sock.soTimeout = 0
-            val sessionKey = DeckLinkFraming.deriveSessionKey(password, serverNonce, clientNonce)
+            val sessionKey = DeckLinkFraming.deriveSessionKey(secret, serverNonce, clientNonce)
             val cipher = SessionCipher(
                 sessionKey,
                 sendDir = DeckLinkFraming.DIR_SERVER_TO_CLIENT,
