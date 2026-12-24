@@ -53,8 +53,17 @@ object BinaryPlist {
             }
         }
 
+        // Each object is read once and shared: lists that point to the same list ten times each
+        // would otherwise turn a 100-byte request into millions of objects
+        val seen = arrayOfNulls<Any>(numObjects)
+        lateinit var readNew: (Int, Int) -> Any?
+
         fun readObject(objIdx: Int, depth: Int): Any? {
             require(depth < 64 && objIdx in 0 until numObjects) { "Invalid bplist object graph" }
+            return seen[objIdx] ?: readNew(objIdx, depth).also { seen[objIdx] = it }
+        }
+
+        readNew = fun(objIdx: Int, depth: Int): Any? {
             var pos = offsets[objIdx]
             requireBytes(pos, 1L)
             val marker = data[pos].toInt() and 0xFF
@@ -154,7 +163,8 @@ object BinaryPlist {
                         require(kRef in 0L until numObjectsLong && vRef in 0L until numObjectsLong) {
                             "Invalid dict ref: $kRef -> $vRef"
                         }
-                        val key = readObject(kRef.toInt(), depth + 1)?.toString() ?: ""
+                        val key = readObject(kRef.toInt(), depth + 1)
+                        require(key is String) { "bplist dict key is not a string" }
                         map[key] = readObject(vRef.toInt(), depth + 1)
                     }
                     map

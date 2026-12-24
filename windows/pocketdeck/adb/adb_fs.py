@@ -129,7 +129,7 @@ class AdbFileSystem(FileSystemProvider):
             [
                 "shell",
                 f"s={shlex.quote(clean_src)}; d={shlex.quote(dst)}; "
-                'if [ -e "$d" ] && ! [ "$s" -ef "$d" ]; then echo "Đã có mục cùng tên" >&2; exit 1; fi; mv "$s" "$d"',
+                'if { [ -e "$d" ] || [ -L "$d" ]; } && ! [ "$s" -ef "$d" ]; then echo "Đã có mục cùng tên" >&2; exit 1; fi; mv "$s" "$d"',
             ],
             self.serial,
             10.0,
@@ -161,7 +161,7 @@ class AdbTransferEngine:
         stem, ext = posixpath.splitext(name)
         script = (
             f"d={shlex.quote(folder)}; s={shlex.quote(stem)}; e={shlex.quote(ext)}; "
-            'p="$d/$s$e"; n=1; while [ -e "$p" ]; do n=$((n+1)); p="$d/$s ($n)$e"; done; echo "FREE $n"'
+            'p="$d/$s$e"; n=1; while [ -e "$p" ] || [ -L "$p" ]; do n=$((n+1)); p="$d/$s ($n)$e"; done; echo "FREE $n"'
         )
         proc = await asyncio.to_thread(self.adb.run, ["shell", script], self.serial, 15.0, True)
         n = proc.stdout.decode("utf-8", "replace").rpartition("FREE ")[2].strip()
