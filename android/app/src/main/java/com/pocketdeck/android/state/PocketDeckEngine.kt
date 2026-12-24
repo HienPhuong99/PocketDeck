@@ -471,37 +471,29 @@ object PocketDeckEngine {
         val sh = st.remoteHeight.coerceAtLeast(1)
         val px = (nx * sw).toInt().coerceIn(0, sw - 1)
         val py = (ny * sh).toInt().coerceIn(0, sh - 1)
-        scope.launch {
-            runCatching {
-                sess.sendControl(
-                    action,
-                    mapOf(
-                        "x" to px,
-                        "y" to py,
-                        "nx" to nx.toDouble(),
-                        "ny" to ny.toDouble(),
-                        "screen_w" to sw,
-                        "screen_h" to sh,
-                    ),
-                )
-            }
-        }
+        sess.postControl(
+            action,
+            mapOf(
+                "x" to px,
+                "y" to py,
+                "nx" to nx.toDouble(),
+                "ny" to ny.toDouble(),
+                "screen_w" to sw,
+                "screen_h" to sh,
+            ),
+        )
     }
 
     fun sendRemoteNav(keyName: String) {
         val sess = activeSession ?: return
         if (sess.isClosed) return
-        scope.launch {
-            runCatching { sess.sendControl("key", mapOf("key" to keyName)) }
-        }
+        sess.postControl("key", mapOf("key" to keyName))
     }
 
     fun sendRemoteText(text: String) {
         val sess = activeSession ?: return
         if (text.isEmpty() || sess.isClosed) return
-        scope.launch {
-            runCatching { sess.sendControl("text", mapOf("text" to text)) }
-        }
+        sess.postControl("text", mapOf("text" to text))
     }
 
     // ------------------------------------------------------------------ File Transfer Helpers

@@ -7,8 +7,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -104,6 +104,36 @@ object PathSafety {
     }
 }
 
+/** Moves [src] to [wanted], or to "name (2).ext" when another file has that name. Returns the final file. */
+@Synchronized
+internal fun moveKeepingBoth(src: File, wanted: File): File {
+    var dst = wanted
+    var n = 1
+    while (dst.exists()) {
+        n++
+        val ext = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
+        dst = File(wanted.parentFile, "${wanted.name.removeSuffix(ext)} ($n)$ext")
+    }
+    if (!src.renameTo(dst)) {
+        src.copyTo(dst)
+        src.delete()
+    }
+    return dst
+}
+
+private fun sha256(f: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    f.inputStream().use { ins ->
+        val buf = ByteArray(CHUNK_SIZE)
+        while (true) {
+            val n = ins.read(buf)
+            if (n < 0) break
+            digest.update(buf, 0, n)
+        }
+    }
+    return DeckLinkFraming.toHex(digest.digest())
+}
+
 class AndroidLocalFileSystem(
     private val customRoots: List<FsRoot>? = null,
     private val fallbackRootDir: File = File(System.getProperty("user.home") ?: ".")
@@ -185,15 +215,11 @@ class AndroidLocalFileSystem(
 
     override suspend fun delete(path: String): Unit = withContext(Dispatchers.IO) {
         val target = File(path).canonicalFile
-        require(target.parentFile != null && target.path != "/storage/emulated/0" && target.path != "/sdcard") {
+        // startsWith compares whole path segments: neither a root nor any folder above one
+        require(computeDefaultRoots().none { File(it.path).canonicalFile.startsWith(target) }) {
             "Không được xoá thư mục gốc"
         }
-        if (target.isDirectory && !Files.isSymbolicLink(target.toPath())) {
-            target.deleteRecursively()
-        } else if (target.exists()) {
-            target.delete()
-        }
-        Unit
+        check(target.exists() && target.deleteRecursively()) { "Không xoá được: ${target.name}" }
     }
 
     override suspend fun rename(path: String, newName: String): String = withContext(Dispatchers.IO) {
@@ -201,6 +227,8 @@ class AndroidLocalFileSystem(
         require(clean.isNotEmpty() && clean != "." && clean != "..") { "Tên mới không hợp lệ" }
         val src = File(path).canonicalFile
         val dst = File(src.parentFile, clean)
+        // renameTo replaces an existing file on Android; only the letter case of the same file may change
+        check(!dst.exists() || dst.name.equals(src.name, ignoreCase = true)) { "Đã có tệp hoặc thư mục tên $clean" }
         if (!src.renameTo(dst)) {
             throw IllegalStateException("Không thể đổi tên sang $clean")
         }
@@ -426,7 +454,7 @@ class FileTransferEngine(
 
                     var cur = resumeOffset
                     while (cur < spec.size) {
-                        while (ctrl.paused && !ctrl.cancelled) {
+                        while (ctrl.paused && !ctrl.cancelled && ctrl.error.isEmpty()) {
                             synchronized(ctrl.pauseSignal) { ctrl.pauseSignal.wait(150L) }
                         }
                         if (ctrl.cancelled || ctrl.error.isNotEmpty()) break
@@ -658,23 +686,33 @@ class FileTransferEngine(
         }
     }
 
+    private suspend fun failIncoming(xferId: String, inc: IncomingState, err: String) {
+        incoming.remove(xferId)
+        runCatching { inc.raf.close() }
+        inc.progress = inc.progress.copy(status = "error", error = err)
+        notifyProgress(inc.progress)
+        sendCtrl(mapOf("op" to "xfer_error", "xfer_id" to xferId, "error" to err))
+    }
+
     suspend fun handleData(payload: ByteArray) {
         val parsed = DeckLinkFraming.unpackFileChunk(payload)
         val xferId = DeckLinkFraming.toHex(parsed.uuidBytes)
         val inc = incoming[xferId] ?: return
 
         if (parsed.offset != inc.expectedOffset) {
-            incoming.remove(xferId)
-            runCatching { inc.raf.close() }
-            val err = "Offset mismatch: got ${parsed.offset}, expected ${inc.expectedOffset}"
-            inc.progress = inc.progress.copy(status = "error", error = err)
-            notifyProgress(inc.progress)
-            sendCtrl(mapOf("op" to "xfer_error", "xfer_id" to xferId, "error" to err))
+            failIncoming(xferId, inc, "Offset mismatch: got ${parsed.offset}, expected ${inc.expectedOffset}")
+            return
+        }
+        if (inc.expectedOffset + parsed.chunk.size > inc.progress.totalBytes) {
+            failIncoming(xferId, inc, "More data than the offered ${inc.progress.totalBytes} bytes")
             return
         }
 
-        withContext(Dispatchers.IO) {
-            inc.raf.write(parsed.chunk)
+        try {
+            withContext(Dispatchers.IO) { inc.raf.write(parsed.chunk) }
+        } catch (e: IOException) { // e.g. storage full: this file fails, the session goes on
+            failIncoming(xferId, inc, e.message ?: "Write error")
+            return
         }
         inc.digest.update(parsed.chunk)
         inc.expectedOffset += parsed.chunk.size
@@ -695,7 +733,7 @@ class FileTransferEngine(
         val xferId = msg.strVal("xfer_id").lowercase()
         val inc = incoming.remove(xferId) ?: return
         try {
-            withContext(Dispatchers.IO) {
+            val saved = withContext(Dispatchers.IO) {
                 inc.raf.fd.sync()
                 inc.raf.close()
                 if (inc.expectedOffset != inc.progress.totalBytes) {
@@ -707,21 +745,19 @@ class FileTransferEngine(
                     inc.partFile.delete()
                     throw IllegalStateException("Mã kiểm tra toàn vẹn SHA-256 không khớp!")
                 }
-                if (inc.finalFile.exists()) {
-                    inc.finalFile.delete()
-                }
-                if (!inc.partFile.renameTo(inc.finalFile)) {
-                    inc.partFile.copyTo(inc.finalFile, overwrite = true)
-                    inc.partFile.delete()
-                }
+                // The same file sent again replaces itself; a different one of that name is kept
+                val old = inc.finalFile
+                if (old.isFile && old.length() == inc.partFile.length() && sha256(old) == actualSha) old.delete()
+                val file = moveKeepingBoth(inc.partFile, old)
                 if (inc.mtimeSec > 0) {
-                    inc.finalFile.setLastModified((inc.mtimeSec * 1000.0).toLong())
+                    file.setLastModified((inc.mtimeSec * 1000.0).toLong())
                 }
+                file
             }
-            inc.progress = inc.progress.copy(status = "completed", savedPath = inc.finalFile.absolutePath)
+            inc.progress = inc.progress.copy(status = "completed", savedPath = saved.absolutePath)
             notifyProgress(inc.progress)
-            onFileSaved?.invoke(inc.finalFile)
-            sendCtrl(mapOf("op" to "xfer_done", "xfer_id" to xferId, "saved_path" to inc.finalFile.absolutePath))
+            onFileSaved?.invoke(saved)
+            sendCtrl(mapOf("op" to "xfer_done", "xfer_id" to xferId, "saved_path" to saved.absolutePath))
         } catch (e: Exception) {
             runCatching { inc.raf.close() }
             inc.progress = inc.progress.copy(status = "error", error = e.message ?: "EOF verify failed")
@@ -731,10 +767,19 @@ class FileTransferEngine(
     }
 
     fun close() {
-        for (inc in incoming.values) {
+        val lost = "Mất kết nối"
+        for (id in incoming.keys.toList()) {
+            val inc = incoming.remove(id) ?: continue
             runCatching { inc.raf.close() }
+            inc.progress = inc.progress.copy(status = "error", error = lost)
+            notifyProgress(inc.progress)
         }
-        incoming.clear()
+        for (ctrl in outgoing.values) { // a paused or waiting sender ends now
+            if (ctrl.done.isCompleted) continue
+            ctrl.error = lost
+            ctrl.accepted.complete(0L)
+            ctrl.done.complete("")
+        }
         for (def in rpcWaiters.values) {
             def.cancel()
         }
