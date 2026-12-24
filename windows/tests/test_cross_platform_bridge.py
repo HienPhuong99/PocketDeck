@@ -220,10 +220,21 @@ def test_python_windows_to_kotlin_android_live_bridge(tmp_path: Path) -> None:
 
                 await sess.send_clipboard("Clipboard Tiếng Việt 123")
                 await sess.send_control("tap", x=540, y=1200)
-                await asyncio.sleep(0.15)
+                clip_file = android_storage / "last_clipboard.txt"
+                ctrl_file = android_storage / "last_control.json"
+                deadline = loop.time() + 5.0
+                while loop.time() < deadline:
+                    if (
+                        clip_file.is_file()
+                        and clip_file.stat().st_size > 0
+                        and ctrl_file.is_file()
+                        and ctrl_file.stat().st_size > 0
+                    ):
+                        break
+                    await asyncio.sleep(0.05)
 
-                assert (android_storage / "last_clipboard.txt").read_text(encoding="utf-8") == "Clipboard Tiếng Việt 123"
-                ctrl_logged = json.loads((android_storage / "last_control.json").read_text(encoding="utf-8"))
+                assert clip_file.read_text(encoding="utf-8") == "Clipboard Tiếng Việt 123"
+                ctrl_logged = json.loads(ctrl_file.read_text(encoding="utf-8"))
                 assert ctrl_logged["action"] == "tap"
                 assert int(ctrl_logged["x"]) == 540 and int(ctrl_logged["y"]) == 1200
             finally:

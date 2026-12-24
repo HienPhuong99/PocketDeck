@@ -291,6 +291,8 @@ async def connect_decklink(
 class DeckLinkHostServer:
     """DeckLink v1 Host Server accepting incoming remote control & file-transfer connections."""
 
+    MAX_PENDING_AUTH = 5
+
     def __init__(
         self,
         device_id: str,
@@ -317,6 +319,7 @@ class DeckLinkHostServer:
         self.download_dir = download_dir
 
         self._rate_limiter = AuthRateLimiter()
+        self._pending_auth: dict[str, int] = {}
         self._server: asyncio.AbstractServer | None = None
         self.sessions: set[DeckLinkSession] = set()
 
@@ -354,15 +357,32 @@ class DeckLinkHostServer:
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peername = writer.get_extra_info("peername") or ("0.0.0.0", 0)
         remote_ip = str(peername[0])
+        pending = self._pending_auth.get(remote_ip, 0) + 1
+        self._pending_auth[remote_ip] = pending
+        auth_slot_held = True
 
-        if self._rate_limiter.is_locked(remote_ip):
-            err = {"op": "auth_fail", "error": "Quá nhiều lần nhập sai mật khẩu. Vui lòng thử lại sau 60 giây."}
-            writer.write(pack_frame(CH_AUTH, 0, pack_json(err)))
-            await writer.drain()
-            writer.close()
-            return
+        def _release_auth_slot() -> None:
+            nonlocal auth_slot_held
+            if not auth_slot_held:
+                return
+            auth_slot_held = False
+            remaining = self._pending_auth.get(remote_ip, 0) - 1
+            if remaining > 0:
+                self._pending_auth[remote_ip] = remaining
+            else:
+                self._pending_auth.pop(remote_ip, None)
 
         try:
+            if pending > self.MAX_PENDING_AUTH:
+                raise ProtocolError(f"Too many handshakes from {remote_ip}")
+
+            if self._rate_limiter.is_locked(remote_ip):
+                err = {"op": "auth_fail", "error": "Quá nhiều lần nhập sai mật khẩu. Vui lòng thử lại sau 60 giây."}
+                writer.write(pack_frame(CH_AUTH, 0, pack_json(err)))
+                await writer.drain()
+                writer.close()
+                return
+
             server_nonce = random_nonce()
             hello = {
                 "op": "hello",
@@ -387,11 +407,14 @@ class DeckLinkHostServer:
             password = self._password_provider()
             expected_client_proof = compute_auth_proof(password, server_nonce, client_nonce, "client")
 
-            if not verify_auth_proof(expected_client_proof, str(auth.get("proof") or "")):
-                locked = self._rate_limiter.record_failure(remote_ip)
+            proof_ok = self._rate_limiter.attempt(
+                remote_ip,
+                lambda: verify_auth_proof(expected_client_proof, str(auth.get("proof") or "")),
+            )
+            if proof_ok is not True:
                 msg = (
                     "Quá nhiều lần thử sai. Tạm khoá 60 giây."
-                    if locked
+                    if self._rate_limiter.is_locked(remote_ip)
                     else "Sai mật khẩu phiên (6 chữ số)."
                 )
                 writer.write(pack_frame(CH_AUTH, 1, pack_json({"op": "auth_fail", "error": msg})))
@@ -399,7 +422,6 @@ class DeckLinkHostServer:
                 writer.close()
                 return
 
-            self._rate_limiter.record_success(remote_ip)
             sw, sh = self._screen_size_provider()
             srv_proof = compute_auth_proof(password, server_nonce, client_nonce, "server")
             ok_resp = {
@@ -410,6 +432,8 @@ class DeckLinkHostServer:
             }
             writer.write(pack_frame(CH_AUTH, 1, pack_json(ok_resp)))
             await writer.drain()
+            # Handshake is complete: free the pending-auth slot before keeping the session alive.
+            _release_auth_slot()
 
             session_key = derive_session_key(password, server_nonce, client_nonce)
             cipher = SessionCipher(session_key, send_dir=DIR_SERVER_TO_CLIENT, recv_dir=DIR_CLIENT_TO_SERVER)
@@ -453,3 +477,5 @@ class DeckLinkHostServer:
                 writer.close()
             except Exception:
                 pass
+        finally:
+            _release_auth_slot()

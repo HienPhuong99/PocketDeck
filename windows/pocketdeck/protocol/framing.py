@@ -10,7 +10,7 @@ import struct
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -232,6 +232,17 @@ class AuthRateLimiter:
             self._failures[ip].clear()
             return True
         return False
+
+    def attempt(self, ip: str, check: Callable[[], bool], now: float | None = None) -> bool | None:
+        """Check one guess, or return None when `ip` is locked."""
+        if self.is_locked(ip, now=now):
+            return None
+        ok = bool(check())
+        if ok:
+            self.record_success(ip)
+        else:
+            self.record_failure(ip, now=now)
+        return ok
 
     def record_success(self, ip: str) -> None:
         self._failures.pop(ip, None)
