@@ -132,15 +132,31 @@ def test_connection_loss_ends_incoming_and_paused_outgoing_transfers(tmp_path: P
         client_dir.mkdir()
         src_dir.mkdir()
 
-        host_events: list[TransferProgress] = []
-        client_events: list[TransferProgress] = []
+        host_statuses: list[tuple[str, str, str]] = []
+        client_statuses: list[tuple[str, str, str]] = []
+        paused_once = False
+        host_active = asyncio.Event()
+        client_ref: list = []
+
+        def _on_host_prog(p: TransferProgress) -> None:
+            host_statuses.append((p.xfer_id, p.direction, p.status))
+            if p.direction == "receive" and p.status == "active":
+                host_active.set()
+
+        def _on_client_prog(p: TransferProgress) -> None:
+            nonlocal paused_once
+            client_statuses.append((p.xfer_id, p.direction, p.status))
+            if not paused_once and p.direction == "send" and p.status == "active" and client_ref:
+                paused_once = True
+                client_ref[0].files.pause_transfer(p.xfer_id)
 
         host, client, server = await _connect_pair(
             host_dir,
             client_dir,
-            host_cbs=SessionCallbacks(on_transfer_progress=host_events.append),
-            client_cbs=SessionCallbacks(on_transfer_progress=client_events.append),
+            host_cbs=SessionCallbacks(on_transfer_progress=_on_host_prog),
+            client_cbs=SessionCallbacks(on_transfer_progress=_on_client_prog),
         )
+        client_ref.append(client)
         try:
             big = src_dir / "big.bin"
             big.write_bytes(b"\x55" * (20 * CHUNK_SIZE))
@@ -150,10 +166,8 @@ def test_connection_loss_ends_incoming_and_paused_outgoing_transfers(tmp_path: P
                 {"op": "xfer_offer", "xfer_id": incoming_id, "rel_path": "in.bin", "size": 9}
             )
             send_task = asyncio.create_task(client.files.send_items([big]))
-            await _wait_until(lambda: any(e.direction == "send" and e.status == "active" for e in client_events))
-            active_send_id = next(e.xfer_id for e in client_events if e.direction == "send" and e.status == "active")
-            client.files.pause_transfer(active_send_id)
-            await _wait_until(lambda: any(e.xfer_id == active_send_id and e.status == "paused" for e in client_events))
+            await asyncio.wait_for(host_active.wait(), timeout=5.0)
+            await _wait_until(lambda: any(d == "send" and s == "paused" for _, d, s in client_statuses))
 
             await host.close("simulated_drop")
             sent = await asyncio.wait_for(send_task, timeout=5.0)
@@ -161,9 +175,9 @@ def test_connection_loss_ends_incoming_and_paused_outgoing_transfers(tmp_path: P
             assert sent[0].error
 
             await _wait_until(
-                lambda: any(e.xfer_id == incoming_id and e.status == "error" for e in client_events)
+                lambda: any(xid == incoming_id and s == "error" for xid, _, s in client_statuses)
             )
-            assert any(e.direction == "receive" and e.status == "error" for e in host_events)
+            assert any(d == "receive" and s == "error" for _, d, s in host_statuses)
         finally:
             await client.close()
             await server.stop()
