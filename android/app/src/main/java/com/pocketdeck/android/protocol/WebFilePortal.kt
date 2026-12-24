@@ -100,6 +100,7 @@ class WebFilePortal(
             }
             if (state == 4) break
         }
+        if (state != 4) return null
         val lines = sb.toString().split("\r\n").filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
         val reqLine = lines[0]
@@ -144,7 +145,13 @@ class WebFilePortal(
             val fullTarget = parts[1]
             val qIdx = fullTarget.indexOf('?')
             val path = if (qIdx >= 0) fullTarget.substring(0, qIdx) else fullTarget
-            val query = if (qIdx >= 0) parseQuery(fullTarget.substring(qIdx + 1)) else emptyMap()
+            val query = try {
+                if (qIdx >= 0) parseQuery(fullTarget.substring(qIdx + 1)) else emptyMap()
+            } catch (_: IllegalArgumentException) {
+                val err = gson.toJson(mapOf("error" to "Yêu cầu không hợp lệ")).toByteArray(Charsets.UTF_8)
+                writeResponse(out, 400, "Bad Request", "application/json; charset=utf-8", err)
+                return
+            }
 
             if (method == "GET" && (path == "/" || path == "/index.html")) {
                 val html = buildPortalHtml().toByteArray(Charsets.UTF_8)
@@ -183,9 +190,20 @@ class WebFilePortal(
                 }
 
                 method == "POST" && path == "/api/upload" -> {
-                    val rawName = query["name"] ?: headers["x-file-name"]?.let { URLDecoder.decode(it, "UTF-8") } ?: "upload.bin"
+                    val rawName = try {
+                        query["name"] ?: headers["x-file-name"]?.let { URLDecoder.decode(it, "UTF-8") } ?: "upload.bin"
+                    } catch (_: IllegalArgumentException) {
+                        val err = gson.toJson(mapOf("error" to "Yêu cầu không hợp lệ")).toByteArray(Charsets.UTF_8)
+                        writeResponse(out, 400, "Bad Request", "application/json; charset=utf-8", err)
+                        return
+                    }
                     val cleanName = File(rawName.replace('\\', '/')).name.ifEmpty { "upload.bin" }
                     val contentLen = headers["content-length"]?.toLongOrNull() ?: -1L
+                    if (contentLen < 0L) {
+                        val err = gson.toJson(mapOf("error" to "Thiếu hoặc sai Content-Length")).toByteArray(Charsets.UTF_8)
+                        writeResponse(out, 400, "Bad Request", "application/json; charset=utf-8", err)
+                        return
+                    }
                     val wanted = PathSafety.safeResolveUnder(sharedDir, cleanName)
                     val tmp = File.createTempFile("web-", PART_SUFFIX, wanted.parentFile)
                     val dest = try {
@@ -222,11 +240,14 @@ class WebFilePortal(
                         writeResponse(out, 404, "Not Found", "text/plain; charset=utf-8", "Not found".toByteArray())
                         return
                     }
+                    val safeDispositionName = target.name.map { ch ->
+                        if (ch == '"' || ch == '\\' || ch.code < 0x20 || ch.code == 0x7F) '_' else ch
+                    }.joinToString("")
                     val hdr = buildString {
                         append("HTTP/1.1 200 OK\r\n")
                         append("Content-Type: application/octet-stream\r\n")
                         append("Content-Length: ${target.length()}\r\n")
-                        append("Content-Disposition: attachment; filename=\"${target.name.replace("\"", "_")}\"\r\n")
+                        append("Content-Disposition: attachment; filename=\"$safeDispositionName\"\r\n")
                         append("Connection: close\r\n\r\n")
                     }
                     out.write(hdr.toByteArray(Charsets.UTF_8))

@@ -552,6 +552,7 @@ class FileTransferEngine(
                 val err = msg.strVal("error").ifEmpty { "Transfer failed" }
                 outgoing[xferId]?.let { ctrl ->
                     ctrl.error = err
+                    synchronized(ctrl.pauseSignal) { ctrl.pauseSignal.notifyAll() }
                     if (!ctrl.accepted.isCompleted) ctrl.accepted.complete(0L)
                     if (!ctrl.done.isCompleted) ctrl.done.complete("")
                 }
@@ -628,12 +629,22 @@ class FileTransferEngine(
 
     private suspend fun handleOffer(msg: Map<String, Any?>) {
         val xferId = msg.strVal("xfer_id").lowercase()
-        if (xferId.length != 32) return
+        if (xferId.length != 32 || !xferId.all { it in '0'..'9' || it in 'a'..'f' }) {
+            if (xferId.isNotEmpty()) {
+                sendCtrl(mapOf("op" to "xfer_error", "xfer_id" to xferId, "error" to "Invalid xfer_id"))
+            }
+            return
+        }
         val destRaw = msg.strVal("dest_dir").trim()
         val destBase = if (destRaw.isNotEmpty()) File(destRaw) else defaultDownloadDir
         val relPath = msg.strVal("rel_path")
         val totalSize = msg.longVal("size")
-        val mtimeSec = msg.doubleVal("mtime")
+        if (totalSize < 0L) {
+            sendCtrl(mapOf("op" to "xfer_error", "xfer_id" to xferId, "error" to "Invalid file size"))
+            return
+        }
+        val rawMtime = msg.doubleVal("mtime")
+        val mtimeSec = if (rawMtime.isFinite() && rawMtime > 0.0) rawMtime else 0.0
 
         try {
             val state = withContext(Dispatchers.IO) {
@@ -645,23 +656,28 @@ class FileTransferEngine(
                 var resumeOffset = 0L
                 val digest = MessageDigest.getInstance("SHA-256")
                 val raf = RandomAccessFile(partFile, "rw")
-                if (partFile.exists()) {
-                    val existing = raf.length()
-                    if (existing in 1..totalSize) {
-                        resumeOffset = existing
-                        raf.seek(0L)
-                        val buf = ByteArray(CHUNK_SIZE)
-                        var rem = existing
-                        while (rem > 0L) {
-                            val n = raf.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
-                            if (n <= 0) break
-                            digest.update(buf, 0, n)
-                            rem -= n
+                try {
+                    if (partFile.exists()) {
+                        val existing = raf.length()
+                        if (existing in 1..totalSize) {
+                            resumeOffset = existing
+                            raf.seek(0L)
+                            val buf = ByteArray(CHUNK_SIZE)
+                            var rem = existing
+                            while (rem > 0L) {
+                                val n = raf.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
+                                if (n <= 0) break
+                                digest.update(buf, 0, n)
+                                rem -= n
+                            }
+                            raf.seek(existing)
+                        } else {
+                            raf.setLength(0L)
                         }
-                        raf.seek(existing)
-                    } else {
-                        raf.setLength(0L)
                     }
+                } catch (t: Throwable) {
+                    runCatching { raf.close() }
+                    throw t
                 }
 
                 val prog = TransferProgress(
@@ -684,7 +700,7 @@ class FileTransferEngine(
                     mtimeSec = mtimeSec
                 )
             }
-            incoming[xferId] = state
+            incoming.put(xferId, state)?.let { prev -> runCatching { prev.raf.close() } }
             notifyProgress(state.progress)
             sendCtrl(mapOf("op" to "xfer_accept", "xfer_id" to xferId, "resume_offset" to state.expectedOffset))
         } catch (e: Exception) {
@@ -755,7 +771,7 @@ class FileTransferEngine(
                 val old = inc.finalFile
                 if (old.isFile && old.length() == inc.partFile.length() && sha256(old) == actualSha) old.delete()
                 val file = moveKeepingBoth(inc.partFile, old)
-                if (inc.mtimeSec > 0) {
+                if (inc.mtimeSec.isFinite() && inc.mtimeSec > 0.0) {
                     file.setLastModified((inc.mtimeSec * 1000.0).toLong())
                 }
                 file
