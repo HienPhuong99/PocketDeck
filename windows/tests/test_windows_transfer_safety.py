@@ -15,6 +15,7 @@ from pocketdeck.protocol.file_transfer import (
     TransferProgress,
     move_keeping_both,
 )
+from pocketdeck.protocol import cpace
 from pocketdeck.protocol.framing import (
     CH_AUTH,
     AuthRateLimiter,
@@ -331,10 +332,13 @@ def test_auth_rate_limiter_holds_across_preopened_connections_and_caps_pending()
                         continue
                     c_nonce = random_nonce()
                     s_nonce = bytes.fromhex(str(hello["server_nonce"]))
-                    proof = compute_auth_proof(f"{guess:06d}", s_nonce, c_nonce, "client")
-                    writer.write(
-                        pack_frame(CH_AUTH, 0, pack_json({"op": "auth", "client_nonce": c_nonce.hex(), "proof": proof}))
-                    )
+                    s_share = bytes.fromhex(str(hello["share"]))
+                    scalar, c_share = cpace.new_share(f"{guess:06d}", s_nonce)
+                    point = cpace.scalar_mult(scalar, s_share)
+                    secret = cpace.session_secret(s_nonce, point, c_share, c_nonce, s_share, s_nonce)
+                    proof = compute_auth_proof(secret, s_nonce, c_nonce, "client")
+                    auth = {"op": "auth", "client_nonce": c_nonce.hex(), "share": c_share.hex(), "proof": proof}
+                    writer.write(pack_frame(CH_AUTH, 0, pack_json(auth)))
                     await writer.drain()
                     _, _, raw_resp = await asyncio.wait_for(read_frame(reader, expected_seq=1), timeout=2.0)
                     if unpack_json(raw_resp).get("op") == "auth_ok":

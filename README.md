@@ -6,7 +6,7 @@
 
 ## Điểm nổi bật
 
-PocketDeck cung cấp **cả 2 phiên bản đầy đủ** trong cùng một kho mã nguồn, nói chuyện trực tiếp với nhau qua giao thức ghép kênh bảo mật **DeckLink v1 (`AES-256-GCM`)**:
+PocketDeck cung cấp **cả 2 phiên bản đầy đủ** trong cùng một kho mã nguồn, nói chuyện trực tiếp với nhau qua giao thức ghép kênh bảo mật **DeckLink v2 (`AES-256-GCM`)**:
 
 | Tính năng | PocketDeck for Windows (`windows/`) | PocketDeck for Android (`android/`) |
 | :--- | :---: | :---: |
@@ -45,7 +45,7 @@ flowchart LR
         SAF["Safari (Quét QR truyền file)"]
     end
 
-    PW <-->|"DeckLink v1 TCP (ID 9 số + MK 6 số, AES-256-GCM)"| SS
+    PW <-->|"DeckLink v2 TCP (ID 9 số + MK 6 số, AES-256-GCM)"| SS
     FW <-->|"DeckLink CH_FILE_CTRL / CH_FILE_DATA / CH_CHAT"| FT
     PW -->|"DeckLink CH_CONTROL"| RC
     ADB <-->|"USB / Wireless Debugging"| And
@@ -115,7 +115,7 @@ PocketDeck/
 │       │   ├── airplay/      # Đầu nhận AirPlay RTSP, BinaryPlist, Pairing Ed25519/X25519 & PlayFair SAP
 │       │   ├── discovery/    # Quảng bá & tìm thiết bị mạng LAN (JmDNS + UDP 7201)
 │       │   ├── media/        # Giải mã H.264 phần cứng MediaCodec & phát âm thanh AudioTrack
-│       │   ├── protocol/     # Lõi DeckLink v1, FileTransferEngine 2 chiều & WebFilePortal QR
+│       │   ├── protocol/     # Lõi DeckLink v2, FileTransferEngine 2 chiều & WebFilePortal QR
 │       │   ├── services/     # ScreenShareService (MediaProjection) & RemoteControlService (Accessibility)
 │       │   ├── state/        # PocketDeckEngine quản lý trạng thái toàn cục
 │       │   └── ui/           # Giao diện 4 tab Material 3 + ViewerActivity hỗ trợ Picture-in-Picture
@@ -124,7 +124,7 @@ PocketDeck/
 │   ├── pocketdeck/
 │   │   ├── adb/              # Quản lý ADB, scrcpy v5.0.1 stream/control & hệ thống file ADB
 │   │   ├── media/            # Giải mã H.264, phát âm thanh PCM/Opus/AAC & quay Fragmented MP4
-│   │   ├── protocol/         # Giao thức DeckLink v1 & FileTransferManager 2 chiều kiểu UltraViewer
+│   │   ├── protocol/         # Giao thức DeckLink v2 & FileTransferManager 2 chiều kiểu UltraViewer
 │   │   └── ui/               # PhoneWindow, FileTransferWindow, ConnectDialog, SetupWizard, Settings
 │   ├── tools/                # Giả lập FakeAndroid, tạo icon .ico, tải công cụ Android & tạo shortcut
 │   └── tests/                # 17 bài kiểm thử tự động (Unit, E2E, UI offscreen, Python<->Kotlin TCP Bridge)
@@ -144,7 +144,7 @@ PocketDeck/
 ## Tài liệu Chi tiết
 - [**Hướng dẫn Sử dụng Tiếng Việt từng bước (`HUONG-DAN.md`)**](HUONG-DAN.md)
 - [**Kế hoạch & Kiến trúc Hệ thống (`docs/PLAN.md`)**](docs/PLAN.md)
-- [**Đặc tả Giao thức DeckLink v1 (`docs/PROTOCOL.md`)**](docs/PROTOCOL.md)
+- [**Đặc tả Giao thức DeckLink v2 (`docs/PROTOCOL.md`)**](docs/PROTOCOL.md)
 - [**Báo cáo Kỹ thuật, Công cụ Đã cài & Kiểm định (`docs/REPORT.md`)**](docs/REPORT.md)
 
 ## Giấy phép & Ghi công

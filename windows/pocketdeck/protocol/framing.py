@@ -1,4 +1,4 @@
-"""DeckLink v1 binary framing, HMAC challenge-response auth, and AES-256-GCM session encryption."""
+"""DeckLink v2 binary framing, HMAC key confirmation, and AES-256-GCM session encryption."""
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 MAGIC = b"PD"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 HEADER_STRUCT = struct.Struct(">2sBBII")  # magic(2), version(1), channel(1), seq(4), length(4) = 12 bytes
 HEADER_SIZE = HEADER_STRUCT.size
 MAX_FRAME_SIZE = 8 * 1024 * 1024  # 8 MiB safety cap per frame
@@ -44,20 +44,23 @@ class AuthenticationError(ProtocolError):
     """Raised when partner password verification fails or is rate-limited."""
 
 
-def compute_auth_proof(password: str, server_nonce: bytes, client_nonce: bytes, role: str) -> str:
-    """Compute hex HMAC-SHA256 proof for 'client' or 'server'."""
+def _secret_bytes(secret: str | bytes) -> bytes:
+    return secret if isinstance(secret, bytes) else secret.strip().encode("utf-8")
+
+
+def compute_auth_proof(secret: str | bytes, server_nonce: bytes, client_nonce: bytes, role: str) -> str:
+    """Compute hex HMAC-SHA256 proof for 'client' or 'server'; sessions pass the CPace secret."""
     if len(server_nonce) != 32 or len(client_nonce) != 32:
         raise ValueError("Nonces must be 32 bytes each")
-    key = password.strip().encode("utf-8")
     msg = server_nonce + client_nonce + role.encode("ascii")
-    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+    return hmac.new(_secret_bytes(secret), msg, hashlib.sha256).hexdigest()
 
 
 def verify_auth_proof(expected_hex: str, candidate_hex: str) -> bool:
     return hmac.compare_digest(expected_hex.lower(), (candidate_hex or "").lower())
 
 
-def derive_session_key(password: str, server_nonce: bytes, client_nonce: bytes) -> bytes:
+def derive_session_key(secret: str | bytes, server_nonce: bytes, client_nonce: bytes) -> bytes:
     """Derive 32-byte AES-256-GCM session key via HKDF-SHA256."""
     hkdf = HKDF(
         algorithm=hashes.SHA256(),
@@ -65,7 +68,7 @@ def derive_session_key(password: str, server_nonce: bytes, client_nonce: bytes) 
         salt=server_nonce + client_nonce,
         info=b"PocketDeck-v1-SessionKey",
     )
-    return hkdf.derive(password.strip().encode("utf-8"))
+    return hkdf.derive(_secret_bytes(secret))
 
 
 def make_aad(version: int, channel: int, seq: int) -> bytes:
@@ -119,7 +122,10 @@ def unpack_header(header_bytes: bytes) -> tuple[int, int, int]:
     if magic != MAGIC:
         raise ProtocolError(f"Invalid frame magic: {magic!r}")
     if ver != PROTOCOL_VERSION:
-        raise ProtocolError(f"Unsupported DeckLink protocol version: {ver}")
+        raise ProtocolError(
+            f"Hai ứng dụng khác phiên bản (đối tác dùng DeckLink v{ver}, máy này dùng v{PROTOCOL_VERSION}). "
+            "Hãy cập nhật cả hai ứng dụng."
+        )
     if length > MAX_FRAME_SIZE:
         raise ProtocolError(f"Declared frame length exceeds limit: {length}")
     return channel, seq, length

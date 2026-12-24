@@ -1,4 +1,4 @@
-"""Multiplexed DeckLink v1 Session, Client Connector, and Host Server."""
+"""Multiplexed DeckLink v2 Session, Client Connector, and Host Server."""
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from . import cpace
 from .file_transfer import FileTransferManager, LocalFileSystem, TransferProgress
 from .framing import (
     CH_AUDIO,
@@ -66,7 +67,7 @@ class SessionCallbacks:
 
 
 class DeckLinkSession:
-    """Active authenticated DeckLink v1 session (either client or server side)."""
+    """Active authenticated DeckLink v2 session (either client or server side)."""
 
     def __init__(
         self,
@@ -228,12 +229,21 @@ async def connect_decklink(
         if ch != CH_AUTH:
             raise ProtocolError("Expected CH_AUTH hello from server")
         hello = unpack_json(raw_hello)
+        if hello.get("op") == "auth_fail":  # locked out
+            raise AuthenticationError(str(hello.get("error") or ""))
         if hello.get("op") != "hello" or int(hello.get("version") or 0) != PROTOCOL_VERSION:
             raise ProtocolError("Incompatible DeckLink server hello")
 
         server_nonce = bytes.fromhex(str(hello.get("server_nonce") or ""))
+        server_share = bytes.fromhex(str(hello.get("share") or ""))
         client_nonce = random_nonce()
-        proof = compute_auth_proof(password, server_nonce, client_nonce, "client")
+        scalar, client_share = cpace.new_share(password, server_nonce)
+        try:
+            point = cpace.scalar_mult(scalar, server_share)
+        except ValueError as exc:
+            raise ProtocolError("Invalid key share from server") from exc
+        secret = cpace.session_secret(server_nonce, point, client_share, client_nonce, server_share, server_nonce)
+        proof = compute_auth_proof(secret, server_nonce, client_nonce, "client")
 
         # 2. Send client auth (seq 0)
         auth_req = {
@@ -242,6 +252,7 @@ async def connect_decklink(
             "client_name": client_name,
             "platform": platform,
             "client_nonce": client_nonce.hex(),
+            "share": client_share.hex(),
             "proof": proof,
             "requested": ["video", "audio", "control", "file_transfer", "chat", "clipboard"],
         }
@@ -256,11 +267,11 @@ async def connect_decklink(
         if res.get("op") != "auth_ok":
             raise AuthenticationError(str(res.get("error") or "Sai mật khẩu kết nối"))
 
-        expected_srv = compute_auth_proof(password, server_nonce, client_nonce, "server")
+        expected_srv = compute_auth_proof(secret, server_nonce, client_nonce, "server")
         if not verify_auth_proof(expected_srv, str(res.get("server_proof") or "")):
             raise AuthenticationError("Xác thực hai chiều với thiết bị đối tác thất bại")
 
-        session_key = derive_session_key(password, server_nonce, client_nonce)
+        session_key = derive_session_key(secret, server_nonce, client_nonce)
         cipher = SessionCipher(session_key, send_dir=DIR_CLIENT_TO_SERVER, recv_dir=DIR_SERVER_TO_CLIENT)
         peer = PeerInfo(
             device_id=str(hello.get("device_id") or ""),
@@ -289,7 +300,7 @@ async def connect_decklink(
 
 
 class DeckLinkHostServer:
-    """DeckLink v1 Host Server accepting incoming remote control & file-transfer connections."""
+    """DeckLink v2 Host Server accepting incoming remote control & file-transfer connections."""
 
     MAX_PENDING_AUTH = 5
 
@@ -384,6 +395,7 @@ class DeckLinkHostServer:
                 return
 
             server_nonce = random_nonce()
+            scalar, server_share = cpace.new_share(self._password_provider(), server_nonce)
             hello = {
                 "op": "hello",
                 "version": PROTOCOL_VERSION,
@@ -391,6 +403,7 @@ class DeckLinkHostServer:
                 "device_name": self.device_name,
                 "platform": self.platform,
                 "server_nonce": server_nonce.hex(),
+                "share": server_share.hex(),
                 "capabilities": ["video", "audio", "control", "file_transfer", "chat", "clipboard"],
             }
             writer.write(pack_frame(CH_AUTH, 0, pack_json(hello)))
@@ -403,14 +416,23 @@ class DeckLinkHostServer:
             if auth.get("op") != "auth":
                 raise ProtocolError("Invalid auth op")
 
-            client_nonce = bytes.fromhex(str(auth.get("client_nonce") or ""))
-            password = self._password_provider()
-            expected_client_proof = compute_auth_proof(password, server_nonce, client_nonce, "client")
+            client_nonce = secret = b""
 
-            proof_ok = self._rate_limiter.attempt(
-                remote_ip,
-                lambda: verify_auth_proof(expected_client_proof, str(auth.get("proof") or "")),
-            )
+            def _check() -> bool:
+                nonlocal client_nonce, secret
+                try:
+                    client_nonce = bytes.fromhex(str(auth.get("client_nonce") or ""))
+                    client_share = bytes.fromhex(str(auth.get("share") or ""))
+                    point = cpace.scalar_mult(scalar, client_share)
+                    secret = cpace.session_secret(
+                        server_nonce, point, client_share, client_nonce, server_share, server_nonce
+                    )
+                    expected = compute_auth_proof(secret, server_nonce, client_nonce, "client")
+                    return verify_auth_proof(expected, str(auth.get("proof") or ""))
+                except (ValueError, TypeError):  # malformed input counts as a wrong guess
+                    return False
+
+            proof_ok = self._rate_limiter.attempt(remote_ip, _check)
             if proof_ok is not True:
                 msg = (
                     "Quá nhiều lần thử sai. Tạm khoá 60 giây."
@@ -423,7 +445,7 @@ class DeckLinkHostServer:
                 return
 
             sw, sh = self._screen_size_provider()
-            srv_proof = compute_auth_proof(password, server_nonce, client_nonce, "server")
+            srv_proof = compute_auth_proof(secret, server_nonce, client_nonce, "server")
             ok_resp = {
                 "op": "auth_ok",
                 "server_proof": srv_proof,
@@ -435,7 +457,7 @@ class DeckLinkHostServer:
             # Handshake is complete: free the pending-auth slot before keeping the session alive.
             _release_auth_slot()
 
-            session_key = derive_session_key(password, server_nonce, client_nonce)
+            session_key = derive_session_key(secret, server_nonce, client_nonce)
             cipher = SessionCipher(session_key, send_dir=DIR_SERVER_TO_CLIENT, recv_dir=DIR_CLIENT_TO_SERVER)
             peer = PeerInfo(
                 device_id=str(auth.get("client_id") or ""),
