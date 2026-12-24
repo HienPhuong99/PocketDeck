@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -261,6 +262,18 @@ def test_malformed_xfer_id_and_negative_size_do_not_crash_session(tmp_path: Path
             await host.files.handle_control({"op": "xfer_offer", "xfer_id": neg_id, "rel_path": "neg.bin", "size": -5})
             assert bytes.fromhex(neg_id) not in host.files._incoming
 
+            bad_mtime_id = "ff" * 16
+            await host.files.handle_control(
+                {"op": "xfer_offer", "xfer_id": bad_mtime_id, "rel_path": "bad_mtime.bin", "size": 2, "mtime": "hong"}
+            )
+            assert bytes.fromhex(bad_mtime_id) not in host.files._incoming
+
+            nan_mtime_id = "11" * 16
+            await host.files.handle_control(
+                {"op": "xfer_offer", "xfer_id": nan_mtime_id, "rel_path": "nan.bin", "size": 2, "mtime": float("nan")}
+            )
+            assert bytes.fromhex(nan_mtime_id) not in host.files._incoming
+
             ok_src = src_dir / "after_bad.txt"
             ok_src.write_text("ok", encoding="utf-8")
             res = await client.files.send_items([ok_src])
@@ -389,5 +402,79 @@ def test_local_fs_delete_and_rename_safety(tmp_path: Path) -> None:
             await fs.delete(str(link_dir))
             assert not link_dir.exists() and not link_dir.is_symlink()
             assert keep_file.read_text(encoding="utf-8") == "safe"
+
+    asyncio.run(_run())
+
+
+def test_seven_authenticated_sessions_from_same_ip_stay_open(tmp_path: Path) -> None:
+    async def _run() -> None:
+        server = DeckLinkHostServer(
+            device_id="123456789",
+            device_name="Host",
+            password_provider=lambda: "111111",
+            host="127.0.0.1",
+            port=0,
+            download_dir=tmp_path / "host",
+        )
+        port = await server.start()
+        clients = []
+        try:
+            for idx in range(7):
+                cdir = tmp_path / f"c{idx}"
+                cdir.mkdir()
+                sess = await connect_decklink(
+                    host="127.0.0.1",
+                    port=port,
+                    password="111111",
+                    client_id=str(idx),
+                    client_name=f"Client {idx}",
+                    download_dir=cdir,
+                )
+                clients.append(sess)
+            assert len(clients) == 7
+            assert all(not c.is_closed for c in clients)
+            assert not server._pending_auth
+        finally:
+            for c in clients:
+                await c.close()
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction test")
+def test_windows_junction_delete_keeps_target_files(tmp_path: Path) -> None:
+    async def _run() -> None:
+        fs = LocalFileSystem()
+        target = tmp_path / "that"
+        target.mkdir()
+        keep = target / "anh.jpg"
+        keep.write_text("do-not-delete", encoding="utf-8")
+
+        direct = tmp_path / "loi-tat"
+        res1 = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(direct), str(target)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res1.returncode == 0, res1.stderr + res1.stdout
+        await fs.delete(str(direct))
+        assert not direct.exists()
+        assert keep.read_text(encoding="utf-8") == "do-not-delete"
+
+        wrapper = tmp_path / "wrapper"
+        wrapper.mkdir()
+        nested = wrapper / "inside"
+        res2 = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(nested), str(target)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res2.returncode == 0, res2.stderr + res2.stdout
+        await fs.delete(str(wrapper))
+        assert not wrapper.exists()
+        assert keep.read_text(encoding="utf-8") == "do-not-delete"
 
     asyncio.run(_run())

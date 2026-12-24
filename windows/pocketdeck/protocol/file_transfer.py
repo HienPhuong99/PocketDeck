@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import math
 import os
 import shutil
 import string
@@ -128,6 +129,48 @@ def safe_resolve_under(dest_dir: Path, rel_path: str) -> Path:
 
 
 _MOVE_LOCK = threading.Lock()
+_IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+
+
+def _is_link_or_junction(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    if isjunction is not None:
+        try:
+            if isjunction(path):
+                return True
+        except OSError:
+            pass
+    if os.name == "nt":
+        try:
+            return getattr(os.lstat(path), "st_reparse_tag", 0) == _IO_REPARSE_TAG_MOUNT_POINT
+        except OSError:
+            return False
+    return False
+
+
+def _unlink_link_or_junction(path: Path) -> None:
+    if path.is_symlink():
+        try:
+            path.unlink()
+        except OSError:
+            os.rmdir(path)
+    else:
+        os.rmdir(path)
+
+
+def _delete_tree_no_follow(path: Path) -> None:
+    if _is_link_or_junction(path):
+        _unlink_link_or_junction(path)
+        return
+    if path.is_dir():
+        with os.scandir(path) as it:
+            for entry in it:
+                _delete_tree_no_follow(Path(entry.path))
+        os.rmdir(path)
+    else:
+        path.unlink()
 
 
 def _parse_xfer_uid(xfer_id: str) -> bytes | None:
@@ -282,10 +325,13 @@ class LocalFileSystem(FileSystemProvider):
         raw = Path(path)
 
         def _del() -> None:
-            if raw.is_symlink():
+            is_link = _is_link_or_junction(raw)
+            if not is_link and not raw.exists():
+                raise FileNotFoundError(f"Không tìm thấy: {raw.name}")
+            if is_link:
                 if raw.parent == raw:
                     raise PermissionError("Không thể xoá thư mục gốc")
-                raw.unlink()
+                _unlink_link_or_junction(raw)
                 return
 
             target = raw.resolve()
@@ -294,10 +340,7 @@ class LocalFileSystem(FileSystemProvider):
                 raise PermissionError("Không thể xoá thư mục gốc")
             if not target.exists():
                 raise FileNotFoundError(f"Không tìm thấy: {target.name}")
-            if target.is_dir():
-                shutil.rmtree(target)
-            else:
-                target.unlink()
+            _delete_tree_no_follow(target)
 
         await asyncio.to_thread(_del)
 
@@ -308,13 +351,15 @@ class LocalFileSystem(FileSystemProvider):
         raw = Path(path)
 
         def _ren() -> str:
-            src = raw if raw.is_symlink() else raw.resolve()
-            if not src.exists() and not src.is_symlink():
+            src_is_link = _is_link_or_junction(raw)
+            src = raw if src_is_link else raw.resolve()
+            if not src.exists() and not src_is_link:
                 raise FileNotFoundError(f"Không tìm thấy: {src.name}")
             dst = src.parent / clean_name
-            if dst.exists() or dst.is_symlink():
+            dst_is_link = _is_link_or_junction(dst)
+            if dst.exists() or dst_is_link:
                 same = False
-                if src.exists() and dst.exists() and not src.is_symlink() and not dst.is_symlink():
+                if src.exists() and dst.exists() and not src_is_link and not dst_is_link:
                     try:
                         same = os.path.samefile(src, dst)
                     except OSError:
@@ -715,12 +760,15 @@ class FileTransferManager:
         dest_dir_raw = str(msg.get("dest_dir") or "").strip()
         dest_base = Path(dest_dir_raw) if dest_dir_raw else self.default_download_dir
         rel_path = str(msg.get("rel_path") or "")
-        mtime = float(msg.get("mtime") or time.time())
 
         try:
             total_size = int(msg.get("size") or 0)
             if total_size < 0:
                 raise ValueError("Invalid negative file size")
+            raw_mtime = msg.get("mtime")
+            mtime = time.time() if raw_mtime is None else float(raw_mtime)
+            if not math.isfinite(mtime):
+                raise ValueError("Invalid mtime")
             dest_base.mkdir(parents=True, exist_ok=True)
             final_path = safe_resolve_under(dest_base, rel_path)
             final_path.parent.mkdir(parents=True, exist_ok=True)

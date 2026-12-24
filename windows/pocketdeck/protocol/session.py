@@ -359,6 +359,18 @@ class DeckLinkHostServer:
         remote_ip = str(peername[0])
         pending = self._pending_auth.get(remote_ip, 0) + 1
         self._pending_auth[remote_ip] = pending
+        auth_slot_held = True
+
+        def _release_auth_slot() -> None:
+            nonlocal auth_slot_held
+            if not auth_slot_held:
+                return
+            auth_slot_held = False
+            remaining = self._pending_auth.get(remote_ip, 0) - 1
+            if remaining > 0:
+                self._pending_auth[remote_ip] = remaining
+            else:
+                self._pending_auth.pop(remote_ip, None)
 
         try:
             if pending > self.MAX_PENDING_AUTH:
@@ -420,6 +432,8 @@ class DeckLinkHostServer:
             }
             writer.write(pack_frame(CH_AUTH, 1, pack_json(ok_resp)))
             await writer.drain()
+            # Handshake is complete: free the pending-auth slot before keeping the session alive.
+            _release_auth_slot()
 
             session_key = derive_session_key(password, server_nonce, client_nonce)
             cipher = SessionCipher(session_key, send_dir=DIR_SERVER_TO_CLIENT, recv_dir=DIR_CLIENT_TO_SERVER)
@@ -464,8 +478,4 @@ class DeckLinkHostServer:
             except Exception:
                 pass
         finally:
-            remaining = self._pending_auth.get(remote_ip, 0) - 1
-            if remaining > 0:
-                self._pending_auth[remote_ip] = remaining
-            else:
-                self._pending_auth.pop(remote_ip, None)
+            _release_auth_slot()
