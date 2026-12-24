@@ -296,7 +296,8 @@ class _FsPaneWidget(QGroupBox):
         self._submit(_do())
 
     def _show_error(self, message: str) -> None:
-        QMessageBox.warning(self, "Lỗi thao tác tệp", message)
+        if self.isVisible():  # a closed window has nothing left to report
+            QMessageBox.warning(self, "Lỗi thao tác tệp", message)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.mimeData().hasUrls():

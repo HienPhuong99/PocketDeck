@@ -43,12 +43,14 @@ def _pump_until(predicate, timeout: float = 6.0) -> bool:
 
 
 @pytest.fixture
-def win(tmp_path: Path):
+def win(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_a: None)  # modal: it would wait for a click forever
     app = QApplication.instance() or QApplication(["PocketDeckTests"])
     settings = Settings(path=tmp_path / "settings.json", local_mode=True)
     settings["port"] = 0
     settings["download_dir"] = str(tmp_path / "downloads")
     w = PhoneWindow(settings=settings, open_audio_device=False, enable_tray=False)
+    w.phones = []
     w.show()
     app.processEvents()
     yield w
@@ -62,7 +64,9 @@ def _phone(win: PhoneWindow, name: str):
     coro = connect_decklink(
         "127.0.0.1", win.backend.host_port, win.settings.active_password(), client_id="1", client_name=name, platform="android"
     )
-    return win.backend.submit(coro).result(timeout=8)
+    session = win.backend.submit(coro).result(timeout=8)
+    win.phones.append(session)  # keep it alive: a collected session drops the connection
+    return session
 
 
 # ---------------------------------------------------------------- Touch
@@ -176,8 +180,7 @@ def test_file_pane_ignores_late_answers_and_odd_dates(win: PhoneWindow) -> None:
     assert pane.table.item(0, 2) is not None and pane.table.item(0, 2).text() == "—"
 
 
-def test_message_that_cannot_be_sent_is_reported(win: PhoneWindow, monkeypatch) -> None:
-    monkeypatch.setattr(QMessageBox, "warning", lambda *_a: None)
+def test_message_that_cannot_be_sent_is_reported(win: PhoneWindow) -> None:
     _phone(win, "A")
     assert _pump_until(lambda: win.backend.active_label == "A")
     win.open_file_transfer_window()
