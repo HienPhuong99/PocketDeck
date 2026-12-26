@@ -274,6 +274,7 @@ class ScreenShareService : Service() {
         }
     }
 
+    @Synchronized
     fun requestKeyFrameAndResendConfig() {
         val enc = videoEncoder ?: return
         cachedCodecConfig?.let { cfg ->
@@ -287,6 +288,13 @@ class ScreenShareService : Service() {
         runCatching {
             val params = Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }
             enc.setParameters(params)
+        }
+        // A still screen stops giving frames after about a second, so there would be no key frame to send:
+        // attaching the surface again makes Android draw one.
+        virtualDisplay?.let { display ->
+            val target = display.surface
+            display.surface = null
+            display.surface = target
         }
     }
 
