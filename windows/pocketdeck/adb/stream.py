@@ -45,6 +45,34 @@ AKEYCODE_ENTER = 66
 AKEYCODE_DEL = 67
 AKEYCODE_APP_SWITCH = 187
 
+# Keys that PhoneWindow sends by name -> Android key code
+NAMED_KEYCODES = {
+    "home": AKEYCODE_HOME,
+    "recents": AKEYCODE_APP_SWITCH,
+    "enter": AKEYCODE_ENTER,
+    "backspace": AKEYCODE_DEL,
+    "volume_up": AKEYCODE_VOLUME_UP,
+    "volume_down": AKEYCODE_VOLUME_DOWN,
+    "power": AKEYCODE_POWER,
+    "up": 19,
+    "down": 20,
+    "left": 21,
+    "right": 22,
+    "tab": 61,
+    "page_up": 92,
+    "page_down": 93,
+    "delete": 112,
+    "move_home": 122,
+    "move_end": 123,
+    "select_all": 29,  # A, C, X, Z: with META_CTRL
+    "copy": 31,
+    "cut": 52,
+    "undo": 54,
+}
+CTRL_COMBOS = {"select_all", "copy", "cut", "undo"}
+META_SHIFT = 0x41  # META_SHIFT_ON | META_SHIFT_LEFT_ON
+META_CTRL = 0x3000  # META_CTRL_ON | META_CTRL_LEFT_ON
+
 POINTER_ID_MOUSE = 0xFFFFFFFFFFFFFFFE  # -2 signed 64-bit as used by scrcpy
 
 # Streamer v5.0.1 flags (verified against device/Streamer.java)
@@ -132,6 +160,14 @@ class ScrcpyControlSerializer:
         return cls.inject_keycode(AKEY_EVENT_ACTION_DOWN, keycode, 0, meta_state) + cls.inject_keycode(
             AKEY_EVENT_ACTION_UP, keycode, 0, meta_state
         )
+
+    @classmethod
+    def press_named_key(cls, name: str, shift: bool = False, ctrl: bool = False) -> bytes:
+        """Bytes for a key of NAMED_KEYCODES; empty for a name scrcpy has no key for."""
+        if name not in NAMED_KEYCODES:
+            return b""
+        meta = (META_SHIFT if shift else 0) | (META_CTRL if ctrl or name in CTRL_COMBOS else 0)
+        return cls.press_keycode(NAMED_KEYCODES[name], meta)
 
     @staticmethod
     def inject_ascii_text(text: str) -> bytes:

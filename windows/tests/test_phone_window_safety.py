@@ -15,11 +15,12 @@ import av  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QCloseEvent, QImage, QMouseEvent  # noqa: E402
+from PySide6.QtGui import QCloseEvent, QImage, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from pocketdeck.adb.adb_fs import AdbFileSystem, AdbTransferEngine  # noqa: E402
 from pocketdeck.adb.manager import AdbManager  # noqa: E402
+from pocketdeck.adb.stream import ScrcpyControlSerializer  # noqa: E402
 from pocketdeck.config import Settings  # noqa: E402
 from pocketdeck.media.record import Recorder  # noqa: E402
 from pocketdeck.protocol.file_transfer import DirListing, FsEntry, LocalFileSystem  # noqa: E402
@@ -256,3 +257,58 @@ def test_adb_never_overwrites_another_file(tmp_path: Path) -> None:
 
     asyncio.run(_run())
     assert min(adb.timeouts) >= 3600  # a long video over Wi-Fi takes more than five minutes
+
+
+def test_keys_and_mouse_buttons_reach_the_phone(win) -> None:
+    sent: list[tuple[str, bool, bool]] = []
+    win.backend.send_nav = lambda name, shift=False, ctrl=False: sent.append((name, shift, ctrl))
+    win.backend.active_mode = "adb"
+    win._qimage = QImage(108, 240, QImage.Format.Format_ARGB32)
+
+    def press(key, mods=Qt.KeyboardModifier.NoModifier) -> None:
+        win.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, mods))
+
+    press(Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+    press(Qt.Key.Key_Delete)
+    press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    pos = win._image_rect().center()
+    for button in (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+        win.mousePressEvent(
+            QMouseEvent(QEvent.Type.MouseButtonPress, pos, win.mapToGlobal(pos), button, button, Qt.KeyboardModifier.NoModifier)
+        )
+    win.backend.active_mode = ""
+    assert sent == [
+        ("left", True, False),
+        ("delete", False, False),
+        ("select_all", False, False),
+        ("back", False, False),
+        ("home", False, False),
+    ]
+
+
+def test_named_keys_carry_shift_and_ctrl() -> None:
+    raw = ScrcpyControlSerializer.press_named_key("left", shift=True)
+    assert len(raw) == 28 and raw[2:6] == (21).to_bytes(4, "big") and raw[10:14] == (0x41).to_bytes(4, "big")
+    assert ScrcpyControlSerializer.press_named_key("copy")[10:14] == (0x3000).to_bytes(4, "big")
+    assert ScrcpyControlSerializer.press_named_key("không có") == b""
+
+
+def test_ctrl_drag_is_two_fingers_about_the_centre(win) -> None:
+    sent = []
+    win.backend.send_touch = lambda act, nx, ny, w, h, finger=None: sent.append((act, round(nx, 2), round(ny, 2), finger))
+    win._qimage = QImage(108, 240, QImage.Format.Format_ARGB32)
+    ir = win._image_rect()
+    left, none, ctrl = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier
+
+    def mouse(kind, handler, fy, buttons) -> None:
+        pos = QPointF(ir.center().x(), ir.top() + ir.height() * fy)
+        handler(QMouseEvent(kind, pos, win.mapToGlobal(pos), left, buttons, ctrl))
+
+    mouse(QEvent.Type.MouseButtonPress, win.mousePressEvent, 0.4, left)
+    mouse(QEvent.Type.MouseMove, win.mouseMoveEvent, 0.2, left)
+    mouse(QEvent.Type.MouseButtonRelease, win.mouseReleaseEvent, 0.2, none)
+    assert sent == [
+        ("touch_down", 0.5, 0.4, 0), ("touch_down", 0.5, 0.6, 1),
+        ("touch_move", 0.5, 0.2, 0), ("touch_move", 0.5, 0.8, 1),
+        ("touch_up", 0.5, 0.2, 0), ("touch_up", 0.5, 0.8, 1),
+    ]

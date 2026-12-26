@@ -18,6 +18,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
+    QCursor,
     QFont,
     QFontMetrics,
     QGuiApplication,
@@ -33,11 +34,6 @@ from .. import APP_NAME
 from ..adb.adb_fs import AdbFileSystem, AdbTransferEngine
 from ..adb.manager import AdbManager
 from ..adb.stream import (
-    AKEYCODE_APP_SWITCH,
-    AKEYCODE_BACK,
-    AKEYCODE_DEL,
-    AKEYCODE_ENTER,
-    AKEYCODE_HOME,
     AMOTION_EVENT_ACTION_DOWN,
     AMOTION_EVENT_ACTION_MOVE,
     AMOTION_EVENT_ACTION_UP,
@@ -64,6 +60,42 @@ SHADOW = 18
 TOP_BAR_H = 38
 NAV_BAR_H = 36
 DEFAULT_ASPECT = 1080 / 2400
+
+PHONE_MOUSE_BUTTONS = {
+    Qt.MouseButton.RightButton: "back",
+    Qt.MouseButton.BackButton: "back",
+    Qt.MouseButton.MiddleButton: "home",
+}
+PHONE_KEYS = {
+    Qt.Key.Key_Backspace: "backspace",
+    Qt.Key.Key_Return: "enter",
+    Qt.Key.Key_Enter: "enter",
+    Qt.Key.Key_Escape: "back",
+    Qt.Key.Key_Home: "home",
+    Qt.Key.Key_End: "move_end",
+    Qt.Key.Key_Tab: "tab",
+    Qt.Key.Key_Backtab: "tab",
+    Qt.Key.Key_Delete: "delete",
+    Qt.Key.Key_Left: "left",
+    Qt.Key.Key_Right: "right",
+    Qt.Key.Key_Up: "up",
+    Qt.Key.Key_Down: "down",
+    Qt.Key.Key_PageUp: "page_up",
+    Qt.Key.Key_PageDown: "page_down",
+}
+PHONE_CTRL_KEYS = {
+    Qt.Key.Key_A: "select_all",
+    Qt.Key.Key_C: "copy",
+    Qt.Key.Key_X: "cut",
+    Qt.Key.Key_Z: "undo",
+    Qt.Key.Key_Up: "volume_up",
+    Qt.Key.Key_Down: "volume_down",
+    Qt.Key.Key_H: "home",
+    Qt.Key.Key_B: "back",
+    Qt.Key.Key_J: "recents",
+    Qt.Key.Key_N: "notifications",
+    Qt.Key.Key_L: "power",
+}
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
@@ -391,7 +423,8 @@ class AsyncBackend:
             self.bridge.disconnected.emit(reason)
 
     # ------------------------------------------------------------------ Input Dispatch
-    def send_touch(self, action: str, nx: float, ny: float, src_w: int, src_h: int) -> None:
+    def send_touch(self, action: str, nx: float, ny: float, src_w: int, src_h: int, finger: int | None = None) -> None:
+        """finger: 0 or 1 when two fingers are down together; None for the mouse as a single finger."""
         px = max(0, min(src_w - 1, int(round(nx * src_w))))
         py = max(0, min(src_h - 1, int(round(ny * src_h))))
         if self.decklink_session is not None and not self.decklink_session.is_closed:
@@ -404,6 +437,7 @@ class AsyncBackend:
                     ny=round(ny, 5),
                     screen_w=src_w,
                     screen_h=src_h,
+                    pointer=finger or 0,
                 )
             )
         elif self.scrcpy_session is not None:
@@ -414,7 +448,12 @@ class AsyncBackend:
             }
             am_act = am_map.get(action)
             if am_act is not None:
-                raw = ScrcpyControlSerializer.inject_touch(am_act, px, py, src_w, src_h)
+                if finger is None:
+                    raw = ScrcpyControlSerializer.inject_touch(am_act, px, py, src_w, src_h)
+                else:
+                    raw = ScrcpyControlSerializer.inject_touch(
+                        am_act, px, py, src_w, src_h, action_button=0, buttons=0, pointer_id=finger
+                    )
                 self.submit(self.scrcpy_session.send_control_bytes(raw))
 
     def send_scroll(self, nx: float, ny: float, src_w: int, src_h: int, hscroll: float, vscroll: float) -> None:
@@ -436,28 +475,26 @@ class AsyncBackend:
             raw = ScrcpyControlSerializer.inject_scroll(px, py, src_w, src_h, hscroll=hscroll, vscroll=vscroll)
             self.submit(self.scrcpy_session.send_control_bytes(raw))
 
-    def send_nav(self, nav_name: str) -> None:
-        """nav_name in ('back', 'home', 'recents', 'notifications', 'rotate', 'enter', 'backspace')."""
+    def send_nav(self, nav_name: str, shift: bool = False, ctrl: bool = False) -> None:
+        """nav_name: 'back', 'notifications', 'rotate' or a key of adb.stream.NAMED_KEYCODES."""
         if self.decklink_session is not None and not self.decklink_session.is_closed:
-            self.submit(self.decklink_session.send_control("key", key=nav_name))
+            self.submit(self.decklink_session.send_control("key", key=nav_name, shift=shift, ctrl=ctrl))
         elif self.scrcpy_session is not None:
-            raw = b""
             if nav_name == "back":
                 raw = ScrcpyControlSerializer.back_or_screen_on()
-            elif nav_name == "home":
-                raw = ScrcpyControlSerializer.press_keycode(AKEYCODE_HOME)
-            elif nav_name == "recents":
-                raw = ScrcpyControlSerializer.press_keycode(AKEYCODE_APP_SWITCH)
             elif nav_name == "notifications":
                 raw = ScrcpyControlSerializer.expand_notifications()
             elif nav_name == "rotate":
                 raw = ScrcpyControlSerializer.rotate_device()
-            elif nav_name == "enter":
-                raw = ScrcpyControlSerializer.press_keycode(AKEYCODE_ENTER)
-            elif nav_name == "backspace":
-                raw = ScrcpyControlSerializer.press_keycode(AKEYCODE_DEL)
+            else:
+                raw = ScrcpyControlSerializer.press_named_key(nav_name, shift, ctrl)
             if raw:
                 self.submit(self.scrcpy_session.send_control_bytes(raw))
+
+    def set_phone_screen(self, on: bool) -> None:
+        """Turns the panel of the phone off while it is still mirrored (scrcpy only)."""
+        if self.scrcpy_session is not None:
+            self.submit(self.scrcpy_session.send_control_bytes(ScrcpyControlSerializer.set_display_power(on)))
 
     def send_text(self, text: str) -> None:
         if not text:
@@ -514,6 +551,7 @@ class PhoneWindow(QWidget):
         # Window dragging & touch feedback
         self._win_drag_offset: QPoint | None = None
         self._touching: bool = False
+        self._pinching: bool = False  # Ctrl + drag: a second finger mirrors the first about the centre
         self._touch_pts: list[QPointF] = []
         self._ripples: list[tuple[QPointF, float]] = []
 
@@ -838,6 +876,7 @@ class PhoneWindow(QWidget):
         pills = [
             ("close", "✕", 24),
             ("min", "—", 24),
+            ("menu", "≡", 24),
             ("files", "Tệp ⇄", 48),
             ("connect", "Kết nối", 54),
         ]
@@ -1161,6 +1200,14 @@ class PhoneWindow(QWidget):
         self.update()
         super().leaveEvent(event)
 
+    def _send_touch(self, action: str, pos: QPointF) -> None:
+        nx, ny = self._screen_norm(pos)
+        if self._pinching:
+            self.backend.send_touch(action, nx, ny, *self.src_size, finger=0)
+            self.backend.send_touch(action, 1.0 - nx, 1.0 - ny, *self.src_size, finger=1)
+        else:
+            self.backend.send_touch(action, nx, ny, *self.src_size)
+
     def _screen_norm(self, pos: QPointF) -> tuple[float, float]:
         ir = self._image_rect()
         nx = max(0.0, min(1.0, (pos.x() - ir.left()) / max(1.0, ir.width())))
@@ -1169,6 +1216,10 @@ class PhoneWindow(QWidget):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         pos = event.position()
+        on_phone = self._qimage is not None and self.control_enabled and self._image_rect().contains(pos)
+        if on_phone and event.button() in PHONE_MOUSE_BUTTONS:
+            self.backend.send_nav(PHONE_MOUSE_BUTTONS[event.button()])
+            return
         if event.button() == Qt.MouseButton.RightButton:
             self._show_context_menu(event.globalPosition().toPoint())
             return
@@ -1198,12 +1249,12 @@ class PhoneWindow(QWidget):
 
         # 4. Live touch on phone screen when connected & control enabled (unless Alt held to drag window)
         alt_drag = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-        if self._qimage is not None and self.control_enabled and not alt_drag and self._image_rect().contains(pos):
+        if on_phone and not alt_drag:
             self._touching = True
+            self._pinching = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
             self._touch_pts = [pos]
             self._ripples.append((pos, time.monotonic()))
-            nx, ny = self._screen_norm(pos)
-            self.backend.send_touch("touch_down", nx, ny, *self.src_size)
+            self._send_touch("touch_down", pos)
             self.update()
             return
 
@@ -1217,8 +1268,7 @@ class PhoneWindow(QWidget):
             self._touch_pts.append(pos)
             if len(self._touch_pts) > 24:
                 self._touch_pts = self._touch_pts[-24:]
-            nx, ny = self._screen_norm(pos)
-            self.backend.send_touch("touch_move", nx, ny, *self.src_size)
+            self._send_touch("touch_move", pos)
             self.update()
             return
         if self._win_drag_offset is not None and not self.fullscreen:
@@ -1229,9 +1279,8 @@ class PhoneWindow(QWidget):
             return
         if self._touching:
             self._touching = False
-            pos = event.position()
-            nx, ny = self._screen_norm(pos)
-            self.backend.send_touch("touch_up", nx, ny, *self.src_size)
+            self._send_touch("touch_up", event.position())
+            self._pinching = False
             self._touch_pts.clear()
             self.update()
         if self._win_drag_offset is not None:
@@ -1260,6 +1309,8 @@ class PhoneWindow(QWidget):
             self.close()
         elif act == "min":
             self.showMinimized()
+        elif act == "menu":
+            self._show_context_menu(QCursor.pos())
         elif act == "connect":
             self.open_connect_dialog()
         elif act == "files":
@@ -1321,6 +1372,9 @@ class PhoneWindow(QWidget):
             if key == Qt.Key.Key_Minus:
                 self._resize_to_phone_height(int(self.phone_height / 1.08))
                 return
+            if key in PHONE_CTRL_KEYS and self.control_enabled and self.backend.active_mode:
+                self.backend.send_nav(PHONE_CTRL_KEYS[key])
+                return
             if key == Qt.Key.Key_V and self.control_enabled and self.backend.active_mode:
                 cb = QGuiApplication.clipboard()
                 if cb is not None and cb.text():
@@ -1332,18 +1386,15 @@ class PhoneWindow(QWidget):
             super().keyPressEvent(event)
             return
 
-        if key == Qt.Key.Key_Backspace:
-            self.backend.send_nav("backspace")
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.backend.send_nav("enter")
-        elif key == Qt.Key.Key_Escape:
-            self.backend.send_nav("back")
-        elif key == Qt.Key.Key_Home:
-            self.backend.send_nav("home")
+        if key in PHONE_KEYS:
+            self.backend.send_nav(PHONE_KEYS[key], shift=shift, ctrl=ctrl)
         else:
             txt = event.text()
             if txt and all(ch.isprintable() for ch in txt):
                 self.backend.send_text(txt)
+
+    def focusNextPrevChild(self, _next: bool) -> bool:  # noqa: N802
+        return False  # Tab belongs to the phone
 
     # ------------------------------------------------------------------ Drag & Drop Files / APK
     def dragEnterEvent(self, event) -> None:  # noqa: N802
@@ -1422,6 +1473,17 @@ class PhoneWindow(QWidget):
         act_rot = QAction("🔄 Xoay màn hình điện thoại", menu)
         act_rot.triggered.connect(lambda: self.backend.send_nav("rotate"))
         menu.addAction(act_rot)
+
+        if self.backend.active_mode:
+            for label, key in (("🔊 Tăng âm lượng (Ctrl+↑)", "volume_up"), ("🔉 Giảm âm lượng (Ctrl+↓)", "volume_down")):
+                act_vol = QAction(label, menu)
+                act_vol.triggered.connect(lambda _c=False, k=key: self.backend.send_nav(k))
+                menu.addAction(act_vol)
+        if self.backend.scrcpy_session is not None:
+            for label, on in (("🌙 Tắt màn hình điện thoại, vẫn chiếu", False), ("💡 Bật lại màn hình điện thoại", True)):
+                act_scr = QAction(label, menu)
+                act_scr.triggered.connect(lambda _c=False, v=on: self.backend.set_phone_screen(v))
+                menu.addAction(act_scr)
 
         menu.addSeparator()
 
