@@ -206,9 +206,18 @@ class RemoteControlService : AccessibilityService() {
         return runCatching { dispatchGesture(gesture, callback, null) }.getOrDefault(false)
     }
 
-    private fun findFocusedEditable(): AccessibilityNodeInfo? {
+    private fun findFocusedEditable(): AccessibilityNodeInfo? = locateEditable()?.apply { refresh() }
+
+    private fun locateEditable(): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
         root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { if (it.isEditable) return it }
+        // Jetpack Compose fields do not answer findFocus, so look through the window
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node.isFocused && node.isEditable) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
         return null
     }
 
@@ -222,14 +231,7 @@ class RemoteControlService : AccessibilityService() {
             val hi = maxOf(selStart, selEnd)
             val updated = current.substring(0, lo) + text + current.substring(hi)
 
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
-            }
-            if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                val cursor = lo + text.length
-                select(node, cursor, cursor)
-                return
-            }
+            if (replaceText(node, updated, lo + text.length)) return
         }
 
         // Clipboard + ACTION_PASTE fallback for custom editors (e.g. WebViews / canvas inputs)
@@ -244,14 +246,39 @@ class RemoteControlService : AccessibilityService() {
     private fun shownText(node: AccessibilityNodeInfo): String =
         if (node.isShowingHintText) "" else node.text?.toString() ?: ""
 
+    private fun await(node: AccessibilityNodeInfo, done: () -> Boolean) {
+        for (i in 1..5) {
+            node.refresh()
+            if (done()) return
+            Thread.sleep(20)
+        }
+    }
+
+    /**
+     * Compose fields report their old text, and refuse a position in the new one, until they have drawn it. So this
+     * waits up to 100 ms, or the next key would work on old text. A field that changes the text itself waits in vain.
+     */
+    private fun replaceText(node: AccessibilityNodeInfo, text: String, cursor: Int): Boolean {
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        await(node) { node.isPassword || shownText(node) == text }
+        select(node, cursor, cursor)
+        return true
+    }
+
     private fun select(node: AccessibilityNodeInfo, start: Int, end: Int) {
-        node.performAction(
-            AccessibilityNodeInfo.ACTION_SET_SELECTION,
-            Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
-            },
-        )
+        val args = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
+        }
+        repeat(5) {
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
+            node.refresh()
+            if (node.textSelectionStart == start && node.textSelectionEnd == end) return
+            Thread.sleep(20)
+        }
     }
 
     private fun moveCursor(key: String, extend: Boolean, byWord: Boolean) {
@@ -262,6 +289,8 @@ class RemoteControlService : AccessibilityService() {
             byWord -> AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD
             else -> AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER
         }
+        val start = node.textSelectionStart
+        val end = node.textSelectionEnd
         node.performAction(
             if (back) AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY
             else AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY,
@@ -270,6 +299,7 @@ class RemoteControlService : AccessibilityService() {
                 putBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN, extend)
             },
         )
+        await(node) { node.textSelectionStart != start || node.textSelectionEnd != end }
     }
 
     /** Android 10+ hides the clipboard from background apps, so the text comes from the field itself. */
@@ -304,10 +334,7 @@ class RemoteControlService : AccessibilityService() {
             return
         }
 
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
-        }
-        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) select(node, nextCursor, nextCursor)
+        replaceText(node, updated, nextCursor)
     }
 
     private fun handleEnterKey() {
