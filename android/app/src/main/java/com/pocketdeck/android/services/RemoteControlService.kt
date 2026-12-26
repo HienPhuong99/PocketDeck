@@ -143,6 +143,7 @@ class RemoteControlService : AccessibilityService() {
 
     private fun dispatchChunk(strokes: List<LiveTouch.Stroke>, durationMs: Long): Boolean {
         val builder = GestureDescription.Builder()
+        val joining = strokes.any { !it.starts }
         for (s in strokes) {
             val path = Path()
             s.points.forEachIndexed { i, (x, y) ->
@@ -150,7 +151,8 @@ class RemoteControlService : AccessibilityService() {
             }
             val before = openStrokes.remove(s.finger)
             val stroke = before?.continueStroke(path, 0L, durationMs, !s.ends)
-                ?: GestureDescription.StrokeDescription(path, 0L, durationMs, !s.ends)
+                // A finger that joins others already down must miss the first step, or Android drops the gesture
+                ?: (if (joining) 1L else 0L).let { GestureDescription.StrokeDescription(path, it, durationMs - it, !s.ends) }
             if (!s.ends) openStrokes[s.finger] = stroke
             builder.addStroke(stroke)
         }
