@@ -51,7 +51,9 @@ from ..protocol.framing import AUDIO_CODEC_PCM16, VIDEO_KIND_CONFIG, Authenticat
 from ..protocol.session import DeckLinkHostServer, DeckLinkSession, PeerInfo, SessionCallbacks, connect_decklink
 from .app_launcher import AppLauncherDialog
 from .connect_panel import ConnectDialog
+from .extra_display import ExtraDisplayWindow, VirtualDisplayDialog
 from .file_window import FileTransferWindow
+from .notifications import PhoneNotificationCenter
 from .photos_window import PhotosDialog
 from .settings_dialog import SettingsDialog
 from .setup_wizard import SetupWizardDialog
@@ -143,6 +145,7 @@ class _FrameBridge(QObject):
     transfer_progress = Signal(object)
     chat_received = Signal(str, str)
     clipboard_received = Signal(str)
+    notification_received = Signal(object)
     _notify_frame = Signal()
 
     def __init__(self) -> None:
@@ -280,6 +283,10 @@ class AsyncBackend:
             if text and text != self._ignore_clip_echo and _is_shown():
                 self.bridge.clipboard_received.emit(text)
 
+        def _on_notif(msg: dict[str, Any]) -> None:
+            if isinstance(msg, dict) and _is_shown():
+                self.bridge.notification_received.emit(msg)
+
         def _on_prog(prog: TransferProgress) -> None:
             self.bridge.transfer_progress.emit(prog)
             if prog.status == "completed":
@@ -303,6 +310,7 @@ class AsyncBackend:
             on_audio=_on_audio,
             on_chat=_on_chat,
             on_clipboard=_on_clip,
+            on_notification=_on_notif,
             on_transfer_progress=_on_prog,
             on_disconnected=_on_disc,
         )
@@ -619,6 +627,8 @@ class PhoneWindow(QWidget):
         self._quitting = False
         self.recorder: Recorder | None = None
         self.tray: QSystemTrayIcon | None = None
+        self.notifications = PhoneNotificationCenter()
+        self._extra_windows: list[ExtraDisplayWindow] = []
 
         # Signals
         self.bridge.frame_ready.connect(self._on_video_frame)
@@ -628,6 +638,7 @@ class PhoneWindow(QWidget):
         self.bridge.transfer_progress.connect(self._on_transfer_progress)
         self.bridge.chat_received.connect(self._on_chat_received)
         self.bridge.clipboard_received.connect(self._on_remote_clipboard)
+        self.bridge.notification_received.connect(self._on_phone_notification)
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
@@ -1071,6 +1082,14 @@ class PhoneWindow(QWidget):
             cb.setText(text)
             self.show_hint("Đã đồng bộ Clipboard từ điện thoại")
 
+    def _on_phone_notification(self, msg: dict[str, Any]) -> None:
+        self.notifications.handle(
+            msg,
+            enabled=bool(self.settings.get("show_phone_notifications", False)),
+            tray=self.tray,
+            hint_cb=self.show_hint,
+        )
+
     def _on_periodic_tick(self) -> None:
         if self.recorder is not None or self.show_stats or (time.monotonic() < self._hint_until):
             self.update()
@@ -1154,6 +1173,67 @@ class PhoneWindow(QWidget):
             on_saved=_on_saved,
         )
         dlg.exec()
+
+    def _track_extra_window(self, win: ExtraDisplayWindow) -> None:
+        self._extra_windows = [w for w in self._extra_windows if w is not win]
+        self._extra_windows.append(win)
+        win.destroyed.connect(lambda *_args, w=win: self._extra_windows.remove(w) if w in self._extra_windows else None)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    def open_virtual_display_dialog(self) -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối điện thoại qua ADB để mở màn hình phụ")
+            return
+        if not (self.backend.adb.scrcpy_server_path and self.backend.adb.scrcpy_server_path.is_file()):
+            self.show_hint("Không tìm thấy scrcpy-server để tạo màn hình phụ")
+            return
+
+        def _launch(package: str, label: str, spec: str) -> None:
+            win = ExtraDisplayWindow(
+                adb=self.backend.adb,
+                serial=serial,
+                submit_coro=self.backend.submit,
+                mode="virtual_display",
+                title=f"PocketDeck — {label}",
+                display_spec=spec,
+                start_app=package,
+                max_size=max(int(self.settings["width"]), int(self.settings["height"])),
+                max_fps=min(60, int(self.settings["fps"])),
+                bitrate_bps=int(self.settings["bitrate_mbps"]) * 1_000_000,
+            )
+            self._track_extra_window(win)
+
+        dlg = VirtualDisplayDialog(
+            parent=self,
+            load_apps_fn=lambda: list_launchable_apps(self.backend.adb, serial),
+            on_launch=_launch,
+        )
+        dlg.exec()
+
+    def open_camera_window(self, facing: str = "back") -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối điện thoại qua ADB (Android 12+) để xem máy ảnh")
+            return
+        if not (self.backend.adb.scrcpy_server_path and self.backend.adb.scrcpy_server_path.is_file()):
+            self.show_hint("Không tìm thấy scrcpy-server để mở máy ảnh")
+            return
+        label = "Camera trước" if facing == "front" else "Camera sau"
+        win = ExtraDisplayWindow(
+            adb=self.backend.adb,
+            serial=serial,
+            submit_coro=self.backend.submit,
+            mode="camera",
+            title=f"PocketDeck — {label}",
+            camera_facing=facing,
+            max_size=1280,
+            max_fps=30,
+            bitrate_bps=4_000_000,
+        )
+        self._track_extra_window(win)
 
     def open_connect_dialog(self, prefer_files: bool = False) -> None:
         dlg = ConnectDialog(
@@ -1584,6 +1664,18 @@ class PhoneWindow(QWidget):
         act_photos.triggered.connect(self.open_photos_dialog)
         menu.addAction(act_photos)
 
+        act_vd = QAction("🖥️ Mở ứng dụng trong màn hình phụ (ADB)...", menu)
+        act_vd.triggered.connect(self.open_virtual_display_dialog)
+        menu.addAction(act_vd)
+
+        cam_menu = menu.addMenu("📷 Xem máy ảnh điện thoại (Android 12+)")
+        act_cam_back = QAction("Camera sau", cam_menu)
+        act_cam_back.triggered.connect(lambda: self.open_camera_window("back"))
+        cam_menu.addAction(act_cam_back)
+        act_cam_front = QAction("Camera trước", cam_menu)
+        act_cam_front.triggered.connect(lambda: self.open_camera_window("front"))
+        cam_menu.addAction(act_cam_front)
+
         if self.backend.active_mode:
             act_disc = QAction(f"❌ Ngắt kết nối ({self.backend.active_label})", menu)
             act_disc.triggered.connect(lambda: self.backend.submit(self.backend.disconnect_active()))
@@ -1635,6 +1727,12 @@ class PhoneWindow(QWidget):
         act_stats.triggered.connect(lambda v: (setattr(self, "show_stats", bool(v)), self.update()))
         menu.addAction(act_stats)
 
+        act_notif = QAction("🔔 Hiện thông báo điện thoại trên PC", menu)
+        act_notif.setCheckable(True)
+        act_notif.setChecked(bool(self.settings.get("show_phone_notifications", False)))
+        act_notif.triggered.connect(self._toggle_phone_notifications)
+        menu.addAction(act_notif)
+
         op_menu = menu.addMenu("🌗 Độ trong suốt cửa sổ")
         for pct in (100, 90, 75, 50):
             val = pct / 100.0
@@ -1661,6 +1759,15 @@ class PhoneWindow(QWidget):
         self.settings.save()
         self.setWindowOpacity(val)
 
+    def _toggle_phone_notifications(self, checked: bool) -> None:
+        self.settings["show_phone_notifications"] = bool(checked)
+        self.settings.save()
+        self.show_hint(
+            "Đã bật hiện thông báo điện thoại (cần bật cả trong app Android)"
+            if checked
+            else "Đã tắt hiện thông báo điện thoại"
+        )
+
     def _show_context_menu(self, global_pos: QPoint) -> None:
         self._build_menu().exec(global_pos)
 
@@ -1680,6 +1787,9 @@ class PhoneWindow(QWidget):
 
     def _quit_app(self) -> None:
         self._quitting = True
+        for extra in list(self._extra_windows):
+            extra.close()
+        self._extra_windows.clear()
         if self.tray is not None:
             self.tray.hide()
         self.close()

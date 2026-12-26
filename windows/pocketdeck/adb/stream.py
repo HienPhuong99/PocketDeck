@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import secrets
 import socket
 import struct
@@ -26,6 +27,11 @@ SC_GET_CLIPBOARD = 8
 SC_SET_CLIPBOARD = 9
 SC_SET_DISPLAY_POWER = 10
 SC_ROTATE_DEVICE = 11
+SC_START_APP = 16
+
+_NEW_DISPLAY_RE = re.compile(r"^(\d{2,4}x\d{2,4})?(/\d{2,4})?$")
+_CAMERA_SIZE_RE = re.compile(r"^\d{2,4}x\d{2,4}$")
+CAMERA_FACINGS = ("", "front", "back", "external")
 
 # Android MotionEvent / KeyEvent actions
 AMOTION_EVENT_ACTION_DOWN = 0
@@ -214,6 +220,62 @@ class ScrcpyControlSerializer:
     def rotate_device() -> bytes:
         return struct.pack(">B", SC_ROTATE_DEVICE)
 
+    @staticmethod
+    def start_app(app_name: str) -> bytes:
+        raw = (app_name or "").strip().encode("utf-8")[:255]
+        if not raw:
+            return b""
+        return struct.pack(">BB", SC_START_APP, len(raw)) + raw
+
+
+def build_scrcpy_server_args(
+    server_version: str,
+    scid: int,
+    max_size: int = 1920,
+    max_fps: int = 60,
+    bitrate_bps: int = 8_000_000,
+    enable_audio: bool = True,
+    enable_control: bool = True,
+    video_source: str = "display",
+    new_display: str | None = None,
+    camera_facing: str = "",
+    camera_size: str = "",
+) -> list[str]:
+    """Validate and construct scrcpy-server v5.x CLI arguments."""
+    if video_source not in ("display", "camera"):
+        raise ValueError(f"video_source không hợp lệ: {video_source!r}")
+    if camera_facing not in CAMERA_FACINGS:
+        raise ValueError(f"camera_facing không hợp lệ: {camera_facing!r}")
+    if new_display is not None and not _NEW_DISPLAY_RE.fullmatch(new_display):
+        raise ValueError(f"new_display không hợp lệ: {new_display!r}")
+    if camera_size and not _CAMERA_SIZE_RE.fullmatch(camera_size):
+        raise ValueError(f"camera_size không hợp lệ: {camera_size!r}")
+
+    is_camera = video_source == "camera"
+    args = [
+        server_version,
+        f"scid={scid:08x}",
+        "log_level=info",
+        "tunnel_forward=true",
+        "video=true",
+        "video_codec=h264",
+        f"audio={'true' if (enable_audio and not is_camera) else 'false'}",
+        "audio_codec=raw",
+        f"control={'true' if (enable_control and not is_camera) else 'false'}",
+        f"max_size={max_size}",
+        f"max_fps={max_fps}",
+        f"video_bit_rate={bitrate_bps}",
+    ]
+    if is_camera:
+        args.append("video_source=camera")
+        if camera_facing:
+            args.append(f"camera_facing={camera_facing}")
+        if camera_size:
+            args.append(f"camera_size={camera_size}")
+    elif new_display is not None:
+        args.append(f"new_display={new_display}" if new_display else "new_display=")
+    return args
+
 
 def parse_scrcpy_stream_header(hdr12: bytes) -> tuple[str, int, int, bool, bool]:
     """Parse 12-byte scrcpy v5.x stream header.
@@ -255,6 +317,12 @@ class ScrcpySession:
         max_fps: int = 60,
         bitrate_bps: int = 8_000_000,
         enable_audio: bool = True,
+        enable_control: bool = True,
+        video_source: str = "display",
+        new_display: str | None = None,
+        start_app: str = "",
+        camera_facing: str = "",
+        camera_size: str = "",
         on_video: Callable[[bytes, bool, int, int], None] | None = None,
         on_audio_pcm: Callable[[bytes], None] | None = None,
         on_clipboard: Callable[[str], None] | None = None,
@@ -265,7 +333,13 @@ class ScrcpySession:
         self.max_size = max_size
         self.max_fps = max_fps
         self.bitrate_bps = bitrate_bps
-        self.enable_audio = enable_audio
+        self.video_source = video_source
+        self.new_display = new_display
+        self.start_app = (start_app or "").strip()
+        self.camera_facing = camera_facing
+        self.camera_size = camera_size
+        self.enable_audio = False if video_source == "camera" else enable_audio
+        self.enable_control = False if video_source == "camera" else enable_control
         self.on_video = on_video
         self.on_audio_pcm = on_audio_pcm
         self.on_clipboard = on_clipboard
@@ -303,6 +377,19 @@ class ScrcpySession:
             10.0,
         )
 
+        server_args = build_scrcpy_server_args(
+            server_version=self.SERVER_VERSION,
+            scid=self._scid,
+            max_size=self.max_size,
+            max_fps=self.max_fps,
+            bitrate_bps=self.bitrate_bps,
+            enable_audio=self.enable_audio,
+            enable_control=self.enable_control,
+            video_source=self.video_source,
+            new_display=self.new_display,
+            camera_facing=self.camera_facing,
+            camera_size=self.camera_size,
+        )
         server_cmd = [
             str(self.adb.adb_path),
             "-s",
@@ -312,18 +399,7 @@ class ScrcpySession:
             "app_process",
             "/",
             "com.genymobile.scrcpy.Server",
-            self.SERVER_VERSION,
-            f"scid={self._scid:08x}",
-            "log_level=info",
-            "tunnel_forward=true",
-            "video=true",
-            "video_codec=h264",
-            f"audio={'true' if self.enable_audio else 'false'}",
-            "audio_codec=raw",
-            "control=true",
-            f"max_size={self.max_size}",
-            f"max_fps={self.max_fps}",
-            f"video_bit_rate={self.bitrate_bps}",
+            *server_args,
         ]
         self._proc = subprocess.Popen(
             server_cmd,
@@ -332,14 +408,17 @@ class ScrcpySession:
             creationflags=CREATE_NO_WINDOW,
         )
 
-        # Connect sockets in order: video (reads dummy byte), audio, control
+        # Connect sockets in order: video (reads dummy byte), audio (optional), control (optional)
         v_reader, v_writer = await self._connect_tunnel_with_retry()
         a_reader: asyncio.StreamReader | None = None
         a_writer: asyncio.StreamWriter | None = None
         if self.enable_audio:
             a_reader, a_writer = await asyncio.open_connection("127.0.0.1", self._local_port, limit=2 * 1024 * 1024)
-        c_reader, c_writer = await asyncio.open_connection("127.0.0.1", self._local_port, limit=1024 * 1024)
-        self._ctrl_writer = c_writer
+        c_reader: asyncio.StreamReader | None = None
+        c_writer: asyncio.StreamWriter | None = None
+        if self.enable_control:
+            c_reader, c_writer = await asyncio.open_connection("127.0.0.1", self._local_port, limit=1024 * 1024)
+            self._ctrl_writer = c_writer
 
         # Device metadata: 64-byte UTF-8 device name on first socket
         raw_name = await asyncio.wait_for(v_reader.readexactly(64), timeout=8.0)
@@ -354,7 +433,10 @@ class ScrcpySession:
         self._tasks.append(asyncio.create_task(self._video_loop(v_reader, v_writer)))
         if a_reader is not None and a_writer is not None:
             self._tasks.append(asyncio.create_task(self._audio_loop(a_reader, a_writer)))
-        self._tasks.append(asyncio.create_task(self._control_read_loop(c_reader)))
+        if c_reader is not None:
+            self._tasks.append(asyncio.create_task(self._control_read_loop(c_reader)))
+        if self.start_app and self.enable_control:
+            await self.send_control_bytes(ScrcpyControlSerializer.start_app(self.start_app))
 
     async def _connect_tunnel_with_retry(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         last_err: Exception | None = None
@@ -363,7 +445,12 @@ class ScrcpySession:
                 out = b""
                 if self._proc.stdout:
                     out = self._proc.stdout.read() or b""
-                raise RuntimeError(f"scrcpy-server exited early: {out.decode('utf-8', 'replace').strip()}")
+                msg = out.decode("utf-8", "replace").strip()
+                if self.video_source == "camera" and any(
+                    k in msg.lower() for k in ("camera", "android 12", "api 31", "securityexception")
+                ):
+                    raise RuntimeError(f"Xem máy ảnh qua scrcpy cần Android 12 trở lên (API 31+): {msg}")
+                raise RuntimeError(f"scrcpy-server exited early: {msg}")
             try:
                 r, w = await asyncio.open_connection("127.0.0.1", self._local_port, limit=4 * 1024 * 1024)
                 dummy = await asyncio.wait_for(r.readexactly(1), timeout=0.35)
