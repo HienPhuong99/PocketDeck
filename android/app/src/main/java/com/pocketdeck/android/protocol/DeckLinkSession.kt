@@ -1,7 +1,6 @@
 package com.pocketdeck.android.protocol
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -60,6 +59,7 @@ class DeckLinkSession(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeMutex = Mutex()
+    private val controlOrder = Dispatchers.IO.limitedParallelism(1)
     private var sendSeq: Long = sendSeqStart and 0xFFFFFFFFL
     private var recvSeq: Long = recvSeqStart and 0xFFFFFFFFL
     private val closed = AtomicBoolean(false)
@@ -124,9 +124,9 @@ class DeckLinkSession(
         sendJson(DeckLinkFraming.CH_CONTROL, m)
     }
 
-    /** Sends without waiting, in the order of the calls: each one queues for [writeMutex] before this returns. */
+    /** Sends without waiting, in the order of the calls. Safe from the UI thread, where Android forbids network writes. */
     fun postControl(action: String, params: Map<String, Any?> = emptyMap()) {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { runCatching { sendControl(action, params) } }
+        scope.launch(controlOrder) { runCatching { sendControl(action, params) } }
     }
 
     suspend fun sendVideo(kind: Int, ptsUs: Long, width: Int, height: Int, h264AnnexB: ByteArray) {
