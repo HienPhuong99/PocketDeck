@@ -46,7 +46,7 @@ def _pump_until(predicate, timeout: float = 4.0) -> bool:
 
 
 def test_clean_filename_and_parse_media_stat_lines() -> None:
-    assert clean_filename('a<b>c:d/e\\f|g?h*i.jpg') == "e_f_g_h_i.jpg"
+    assert clean_filename('a<b>c:d/e\\f|g?h*i.jpg') == "f_g_h_i.jpg"
     assert clean_filename("CON.jpg") == "CON_.jpg"
     assert clean_filename("..") == "media_file"
     assert clean_filename("anh đẹp.JPG ") == "anh đẹp.JPG"

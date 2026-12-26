@@ -1082,12 +1082,15 @@ class PhoneWindow(QWidget):
 
     # ------------------------------------------------------------------ Dialogs & Features
     def _resolve_adb_serial(self) -> str:
+        # Never target a different ADB phone when mirroring over DeckLink, and never guess among multiple ADB devices.
+        if self.backend.active_mode == "decklink":
+            return ""
         if self.backend.adb_serial:
             return self.backend.adb_serial
-        if self.backend.adb.available:
-            for dev in self.backend.adb.list_devices():
-                if dev.state == "device":
-                    return dev.serial
+        if not self.backend.active_mode and self.backend.adb.available:
+            ready = [dev.serial for dev in self.backend.adb.list_devices() if dev.state == "device"]
+            if len(ready) == 1:
+                return ready[0]
         return ""
 
     def open_app_launcher(self) -> None:

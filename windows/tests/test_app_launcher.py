@@ -201,16 +201,38 @@ def test_app_launcher_dialog_and_ctrl_o_shortcut(tmp_path: Path, monkeypatch) ->
     dlg2._open_selected()
     assert opened == [("open_url", "https://example.com", "")]
 
-    # Ctrl+O triggers open_app_launcher on PhoneWindow
+    # Ctrl+O triggers open_app_launcher on PhoneWindow; _resolve_adb_serial must not target wrong phone
     settings = Settings(path=tmp_path / "settings.json", local_mode=True)
     settings["port"] = 0
     settings["download_dir"] = str(tmp_path / "dl")
     win = PhoneWindow(settings=settings, open_audio_device=False, enable_tray=False)
     try:
+        from pocketdeck.adb.manager import AdbDevice
+
         called = []
         monkeypatch.setattr(win, "open_app_launcher", lambda: called.append(True))
         win.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_O, Qt.KeyboardModifier.ControlModifier))
         assert called == [True]
+
+        monkeypatch.setattr(win.backend.adb, "adb_path", Path(__file__))
+        monkeypatch.setattr(
+            win.backend.adb,
+            "list_devices",
+            lambda: [AdbDevice("EMU1", "device"), AdbDevice("USB2", "device")],
+        )
+        # Multiple ADB devices while idle -> do not guess
+        win.backend.active_mode = ""
+        win.backend.adb_serial = ""
+        assert win._resolve_adb_serial() == ""
+
+        # Exactly one ADB device while idle -> ok
+        monkeypatch.setattr(win.backend.adb, "list_devices", lambda: [AdbDevice("EMU1", "device")])
+        assert win._resolve_adb_serial() == "EMU1"
+
+        # Active DeckLink session -> never fall through to an ADB device
+        win.backend.active_mode = "decklink"
+        assert win._resolve_adb_serial() == ""
+        win.backend.active_mode = ""
     finally:
         win._quit_app()
         app.processEvents()
