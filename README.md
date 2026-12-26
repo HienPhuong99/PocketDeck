@@ -59,6 +59,7 @@ flowchart LR
 
 ### 1. Cài đặt lên điện thoại / máy tính bảng / Android TV
 - File cài đặt đã được biên dịch và ký sẵn tại: **[`dist-apk/PocketDeck-release.apk`](dist-apk/PocketDeck-release.apk)** (~13.7 MB, đã ký bằng khoá release, Android 8.0+ / API 26+).
+- **Lưu ý:** bản dựng sẵn này dùng giao thức DeckLink v1 nên **không kết nối được** với bản Windows hiện tại (v2). Cho tới khi có bản phát hành mới, hãy tự build bằng `build-android.bat`.
 - Chép file `.apk` sang điện thoại để cài đặt, **hoặc** cắm cáp USB vào máy tính và bấm **Trợ lý Cài đặt APK 1 chạm** ngay trong ứng dụng Windows.
 
 ### 2. Chạy PocketDeck trên Windows
@@ -93,8 +94,11 @@ test-all.bat
 
 | Phím tắt | Chức năng |
 | :--- | :--- |
-| **Chuột trái / Kéo chuột** | Chạm (`Tap`) / Vuốt (`Swipe`) trên màn hình Android |
-| **Con lăn chuột / Chuột phải** | Cuộn trang (`Scroll`) / Nút **Quay lại (Back)** |
+| **Chuột trái / Kéo chuột** | Chạm (`Tap`) / Vuốt (`Swipe`): màn hình đi theo tay ngay khi đang kéo |
+| **`Ctrl` + kéo chuột** | Hai ngón đối xứng qua giữa màn hình: phóng to, thu nhỏ, xoay |
+| **Con lăn chuột** | Cuộn trang (`Scroll`) |
+| **Chuột phải** hoặc nút Back bên hông / **Chuột giữa** | Nút **Quay lại (Back)** / **Màn hình chính (Home)** |
+| **Nút `≡` trên thanh công cụ**, hoặc chuột phải ngoài vùng hình | Mở menu |
 | **Gõ bàn phím trực tiếp** | Nhập chữ (hỗ trợ đầy đủ Tiếng Việt Unicode) sang ô nhập trên Android |
 | **`Ctrl + F`** | Mở cửa sổ **Truyền File 2 ngăn & Chat kiểu UltraViewer** |
 | **`Ctrl + K`** | Mở bảng **Kết nối Đối tác** (ID + Mật khẩu / ADB / Quét mạng LAN) |
@@ -102,6 +106,22 @@ test-all.bat
 | **`Ctrl + R`** | Bắt đầu / Dừng quay video màn hình `.mp4` (có âm thanh) |
 | **`Ctrl + T`** | Bật / Tắt ghim cửa sổ luôn nổi trên cùng (`Always on Top`) |
 | **`Home` / `Backspace` / `Esc`** | Nút Màn hình chính (`Home`) / Xoá ký tự / Quay lại (`Back`) |
+| **Mũi tên, `Delete`, `End`, `Tab`, `Page Up/Down`** | Như bàn phím nối với điện thoại; giữ `Shift` để chọn chữ. `Tab` chỉ có ở chế độ ADB |
+| **`Ctrl + A / C / X / Z / V`** | Chọn hết / chép về PC / cắt / hoàn tác (chỉ ở chế độ ADB) / dán từ PC |
+| **`Ctrl + H / B / J / N / L`** | Home / Quay lại / Đa nhiệm / Thông báo / Khoá màn hình |
+| **`Ctrl + ↑ / ↓`** | Tăng / giảm âm lượng điện thoại (lần bấm đầu có thể chỉ hiện thanh âm lượng) |
+
+Mất kết nối giữa chừng thì PocketDeck tự nối lại trong khoảng 2 phút rưỡi. Nếu bạn chủ động ngắt ở một trong hai máy thì không.
+
+## Cho AI điều khiển điện thoại (MCP)
+
+`windows/pocketdeck/mcp_server.py` cho trợ lý AI xem màn hình, chạm, vuốt, gõ chữ và bấm phím trên điện thoại qua Wi-Fi. Điện thoại cần đang *Chia sẻ màn hình* và đã bật quyền Trợ năng. Ví dụ với Claude Code, chạy trong thư mục `windows`:
+
+```bat
+claude mcp add pocketdeck -e POCKETDECK_HOST=192.168.1.20 -e POCKETDECK_PASSWORD=123456 -e PYTHONPATH=%CD% -- python -m pocketdeck.mcp_server
+```
+
+Hình màn hình điện thoại được gửi cho nhà cung cấp AI bạn dùng. AI được dặn phải hỏi trước khi gửi, mua, xoá, nhưng vẫn có thể nhầm: hãy nhìn khi nó làm.
 
 ---
 
@@ -127,7 +147,7 @@ PocketDeck/
 │   │   ├── protocol/         # Giao thức DeckLink v2 & FileTransferManager 2 chiều kiểu UltraViewer
 │   │   └── ui/               # PhoneWindow, FileTransferWindow, ConnectDialog, SetupWizard, Settings
 │   ├── tools/                # Giả lập FakeAndroid, tạo icon .ico, tải công cụ Android & tạo shortcut
-│   └── tests/                # 17 bài kiểm thử tự động (Unit, E2E, UI offscreen, Python<->Kotlin TCP Bridge)
+│   └── tests/                # Kiểm thử tự động (Unit, E2E, UI offscreen, Python<->Kotlin TCP Bridge)
 ├── dist-apk/                 # Chứa bản dựng sẵn PocketDeck-release.apk cài được ngay lên Android
 ├── docs/                     # Tài liệu kiến trúc (PLAN.md), giao thức (PROTOCOL.md), báo cáo (REPORT.md)
 ├── licenses/                 # Giấy phép thành phần mã nguồn mở (PlayFair GPL-3.0, scrcpy Apache-2.0)
