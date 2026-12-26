@@ -93,6 +93,7 @@ class Settings:
         "window_h": 760,
         "ed25519_seed": "",
         "recent_partners": [],
+        "recent_apps": [],
     }
 
     def __init__(self, path: Path | None = None, local_mode: bool = False):
@@ -160,6 +161,15 @@ class Settings:
         items = [it for it in items if it.get("id") != norm]
         items.insert(0, {"id": norm, "name": name, "host": host})
         self._data["recent_partners"] = items[:12]
+        self.save()
+
+    def add_recent_app(self, package: str) -> None:
+        pkg = (package or "").strip()
+        if not pkg:
+            return
+        items = [p for p in (self._data.get("recent_apps") or []) if p != pkg]
+        items.insert(0, pkg)
+        self._data["recent_apps"] = items[:20]
         self.save()
 
     @property

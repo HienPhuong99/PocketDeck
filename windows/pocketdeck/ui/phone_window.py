@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon,
 
 from .. import APP_NAME
 from ..adb.adb_fs import AdbFileSystem, AdbTransferEngine
+from ..adb.apps import launch_app, list_launchable_apps, open_url
 from ..adb.manager import AdbManager
 from ..adb.stream import (
     AMOTION_EVENT_ACTION_DOWN,
@@ -48,6 +49,7 @@ from ..media.video import VideoDecoder, save_frame_png
 from ..protocol.file_transfer import LocalFileSystem, TransferProgress
 from ..protocol.framing import AUDIO_CODEC_PCM16, VIDEO_KIND_CONFIG, AuthenticationError
 from ..protocol.session import DeckLinkHostServer, DeckLinkSession, PeerInfo, SessionCallbacks, connect_decklink
+from .app_launcher import AppLauncherDialog
 from .connect_panel import ConnectDialog
 from .file_window import FileTransferWindow
 from .settings_dialog import SettingsDialog
@@ -1078,6 +1080,50 @@ class PhoneWindow(QWidget):
         self.update()
 
     # ------------------------------------------------------------------ Dialogs & Features
+    def _resolve_adb_serial(self) -> str:
+        if self.backend.adb_serial:
+            return self.backend.adb_serial
+        if self.backend.adb.available:
+            for dev in self.backend.adb.list_devices():
+                if dev.state == "device":
+                    return dev.serial
+        return ""
+
+    def open_app_launcher(self) -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối ADB (cáp USB hoặc ADB Wi-Fi) để mở ứng dụng / link")
+            return
+
+        def _on_open(kind: str, target: str, activity: str) -> None:
+            if kind == "open_url":
+                async def _do_url() -> None:
+                    try:
+                        opened = await asyncio.to_thread(open_url, self.backend.adb, serial, target)
+                        self.bridge.hint.emit(f"Đã mở link: {opened[:48]}")
+                    except Exception as exc:
+                        self.bridge.hint.emit(f"Không mở được link: {exc}")
+
+                self.backend.submit(_do_url())
+            elif kind == "launch":
+                async def _do_app() -> None:
+                    try:
+                        await asyncio.to_thread(launch_app, self.backend.adb, serial, target, activity)
+                        self.settings.add_recent_app(target)
+                        self.bridge.hint.emit(f"Đã mở ứng dụng: {target}")
+                    except Exception as exc:
+                        self.bridge.hint.emit(f"Không mở được ứng dụng: {exc}")
+
+                self.backend.submit(_do_app())
+
+        dlg = AppLauncherDialog(
+            parent=self,
+            load_apps_fn=lambda: list_launchable_apps(self.backend.adb, serial),
+            on_open=_on_open,
+            recent=self.settings.get("recent_apps") or (),
+        )
+        dlg.exec()
+
     def open_connect_dialog(self, prefer_files: bool = False) -> None:
         dlg = ConnectDialog(
             settings=self.settings,
@@ -1400,6 +1446,9 @@ class PhoneWindow(QWidget):
             if key == Qt.Key.Key_K:
                 self.open_connect_dialog()
                 return
+            if key == Qt.Key.Key_O:
+                self.open_app_launcher()
+                return
             if key == Qt.Key.Key_S:
                 self.save_screenshot(to_clipboard_only=shift)
                 return
@@ -1495,6 +1544,10 @@ class PhoneWindow(QWidget):
         act_files = QAction("📂 Truyền File 2 chiều & Chat kiểu UltraViewer (Ctrl+F)", menu)
         act_files.triggered.connect(self.open_file_transfer_window)
         menu.addAction(act_files)
+
+        act_apps = QAction("🚀 Mở ứng dụng / link... (Ctrl+O)", menu)
+        act_apps.triggered.connect(self.open_app_launcher)
+        menu.addAction(act_apps)
 
         if self.backend.active_mode:
             act_disc = QAction(f"❌ Ngắt kết nối ({self.backend.active_label})", menu)
