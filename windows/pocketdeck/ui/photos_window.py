@@ -37,6 +37,7 @@ from ..adb.photos import (
     list_media,
     target_path,
 )
+from ..lang import t
 from .theme import APP_QSS, format_bytes
 
 
@@ -59,7 +60,7 @@ class PhotosDialog(QDialog):
     ):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle("Chép ảnh & video từ điện thoại (chỉ đọc)")
+        self.setWindowTitle(t("Chép ảnh & video từ điện thoại (chỉ đọc)"))
         self.setStyleSheet(APP_QSS)
         self.resize(520, 560)
 
@@ -76,13 +77,13 @@ class PhotosDialog(QDialog):
 
         # Folder row
         folder_row = QHBoxLayout()
-        self.folder_lbl = QLabel(f"Lưu vào: {self.dest_folder}")
+        self.folder_lbl = QLabel(t("Lưu vào: {}").format(self.dest_folder))
         self.folder_lbl.setWordWrap(True)
         self.folder_lbl.setTextFormat(Qt.TextFormat.PlainText)
-        self.change_dir_btn = QPushButton("Đổi thư mục...")
+        self.change_dir_btn = QPushButton(t("Đổi thư mục..."))
         self.change_dir_btn.setAutoDefault(False)
         self.change_dir_btn.clicked.connect(self._change_folder)
-        self.open_dir_btn = QPushButton("Mở thư mục")
+        self.open_dir_btn = QPushButton(t("Mở thư mục"))
         self.open_dir_btn.setAutoDefault(False)
         self.open_dir_btn.clicked.connect(self._open_folder)
         folder_row.addWidget(self.folder_lbl, 1)
@@ -92,7 +93,7 @@ class PhotosDialog(QDialog):
         # Period filter
         self.period = QComboBox()
         for label, value in PERIODS:
-            self.period.addItem(label, value)
+            self.period.addItem(t(label), value)
         self.period.activated.connect(self.apply_filter)
 
         # Media list
@@ -111,10 +112,10 @@ class PhotosDialog(QDialog):
 
         # Bottom buttons
         btn_row = QHBoxLayout()
-        self.again_btn = QPushButton("Đọc lại")
+        self.again_btn = QPushButton(t("Đọc lại"))
         self.again_btn.setAutoDefault(False)
         self.again_btn.clicked.connect(self.read)
-        self.go_btn = QPushButton("Chép")
+        self.go_btn = QPushButton(t("Chép"))
         self.go_btn.setObjectName("PrimaryBtn")
         self.go_btn.setDefault(True)
         self.go_btn.clicked.connect(self._on_go_clicked)
@@ -250,12 +251,12 @@ class PhotosDialog(QDialog):
             self.go_btn.setEnabled(bool(chosen))
         total_sz = sum(max(0, item.size) for item in chosen)
         if not self.items:
-            text = "Không thấy ảnh hay video nào trong DCIM, Pictures, Movies."
+            text = t("Không thấy ảnh hay video nào trong DCIM, Pictures, Movies.")
         elif not chosen and self.period.currentData() == NEW:
-            text = "Mọi ảnh và video đều đã được chép về PC."
+            text = t("Mọi ảnh và video đều đã được chép về PC.")
         else:
-            text = f"Đã chọn {len(chosen)} mục ({format_bytes(total_sz)}). Lưu vào {self.dest_folder}"
-        self.note.setText(text + "\nChế độ chỉ đọc: tuyệt đối không xoá hay sửa tệp trên điện thoại.")
+            text = t("Đã chọn {} mục ({}). Lưu vào {}").format(len(chosen), format_bytes(total_sz), self.dest_folder)
+        self.note.setText(text + "\n" + t("Chế độ chỉ đọc: tuyệt đối không xoá hay sửa tệp trên điện thoại."))
 
     def _on_go_clicked(self) -> None:
         if self._copying:

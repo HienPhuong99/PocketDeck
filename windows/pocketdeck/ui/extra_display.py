@@ -34,6 +34,7 @@ from ..adb.stream import (
     ScrcpySession,
 )
 from ..config import default_media_dirs
+from ..lang import t
 from ..media.video import VideoDecoder, save_frame_png
 from .theme import APP_QSS
 
@@ -57,7 +58,7 @@ class VirtualDisplayDialog(QDialog):
     ):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle("Mở ứng dụng trong màn hình phụ")
+        self.setWindowTitle(t("Mở ứng dụng trong màn hình phụ"))
         self.setStyleSheet(APP_QSS)
         self.resize(400, 480)
 
@@ -66,7 +67,7 @@ class VirtualDisplayDialog(QDialog):
         self.apps: list[AndroidApp] = []
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Tìm ứng dụng để mở riêng...")
+        self.search.setPlaceholderText(t("Tìm ứng dụng để mở riêng..."))
         self.search.textChanged.connect(self.refresh_list)
 
         self.list = QListWidget()
@@ -81,9 +82,9 @@ class VirtualDisplayDialog(QDialog):
         self.status_lbl.setWordWrap(True)
 
         btn_row = QHBoxLayout()
-        cancel_btn = QPushButton("Huỷ")
+        cancel_btn = QPushButton(t("Huỷ"))
         cancel_btn.clicked.connect(self.reject)
-        self.open_btn = QPushButton("Mở màn hình phụ")
+        self.open_btn = QPushButton(t("Mở màn hình phụ"))
         self.open_btn.setObjectName("PrimaryBtn")
         self.open_btn.clicked.connect(self._accept_selected)
         btn_row.addStretch(1)
@@ -94,7 +95,7 @@ class VirtualDisplayDialog(QDialog):
         layout.setSpacing(8)
         layout.addWidget(self.search)
         layout.addWidget(self.list, 1)
-        layout.addWidget(QLabel("Kích thước màn hình phụ:"))
+        layout.addWidget(QLabel(t("Kích thước màn hình phụ:")))
         layout.addWidget(self.preset)
         layout.addWidget(self.status_lbl)
         layout.addLayout(btn_row)
@@ -124,7 +125,7 @@ class VirtualDisplayDialog(QDialog):
     def refresh_list(self) -> None:
         q = self.search.text()
         self.list.clear()
-        blank = QListWidgetItem("— Màn hình phụ trống —")
+        blank = QListWidgetItem(t("— Màn hình phụ trống —"))
         blank.setData(Qt.ItemDataRole.UserRole, ("", "Màn hình phụ"))
         self.list.addItem(blank)
 
@@ -277,11 +278,11 @@ class ExtraDisplayWindow(QWidget):
             bar.addWidget(back_btn)
             bar.addWidget(home_btn)
         else:
-            self.switch_btn = QPushButton("Đổi camera trước / sau")
+            self.switch_btn = QPushButton(t("Đổi camera trước / sau"))
             self.switch_btn.clicked.connect(self._switch_camera)
             bar.addWidget(self.switch_btn)
 
-        shot_btn = QPushButton("Chụp ảnh")
+        shot_btn = QPushButton(t("Chụp ảnh"))
         shot_btn.clicked.connect(self.save_snapshot)
         bar.addStretch(1)
         bar.addWidget(shot_btn)

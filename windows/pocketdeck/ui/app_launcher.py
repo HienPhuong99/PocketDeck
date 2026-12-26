@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..adb.apps import AndroidApp, match_apps, normalize_url
+from ..lang import t
 from .theme import APP_QSS
 
 
@@ -35,7 +36,7 @@ class AppLauncherDialog(QDialog):
     ):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle("Mở ứng dụng hoặc link")
+        self.setWindowTitle(t("Mở ứng dụng hoặc link"))
         self.setStyleSheet(APP_QSS)
         self.resize(380, 440)
 
@@ -47,12 +48,12 @@ class AppLauncherDialog(QDialog):
         self._loading = True
 
         self.line = QLineEdit()
-        self.line.setPlaceholderText("Tên ứng dụng hoặc địa chỉ web...")
+        self.line.setPlaceholderText(t("Tên ứng dụng hoặc địa chỉ web..."))
 
         self.list = QListWidget()
         self.list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        self.status_lbl = QLabel("Đang đọc danh sách ứng dụng...")
+        self.status_lbl = QLabel(t("Đang đọc danh sách ứng dụng..."))
         self.status_lbl.setWordWrap(True)
 
         layout = QVBoxLayout(self)
@@ -121,15 +122,15 @@ class AppLauncherDialog(QDialog):
             self.list.setCurrentRow(0)
 
         if self._loading:
-            self.status_lbl.setText("Đang đọc danh sách ứng dụng...")
+            self.status_lbl.setText(t("Đang đọc danh sách ứng dụng..."))
         elif self._load_error:
             self.status_lbl.setText(f"Lỗi đọc ứng dụng: {self._load_error}")
         elif not self.apps:
-            self.status_lbl.setText("Không tìm thấy ứng dụng nào trên thiết bị.")
+            self.status_lbl.setText(t("Không tìm thấy ứng dụng nào trên thiết bị."))
         elif text.strip():
-            self.status_lbl.setText(f"Khớp {len(matches)} / {len(self.apps)} ứng dụng")
+            self.status_lbl.setText(t("Khớp {} / {} ứng dụng").format(len(matches), len(self.apps)))
         else:
-            self.status_lbl.setText(f"{len(self.apps)} ứng dụng • Enter để mở, Esc để đóng")
+            self.status_lbl.setText(t("{} ứng dụng • Enter để mở, Esc để đóng").format(len(self.apps)))
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key = event.key()

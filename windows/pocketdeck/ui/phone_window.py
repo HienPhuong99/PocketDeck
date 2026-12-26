@@ -30,7 +30,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
-from .. import APP_NAME
+from .. import APP_NAME, lang
 from ..adb.adb_fs import AdbFileSystem, AdbTransferEngine
 from ..adb.apps import launch_app, list_launchable_apps, open_url
 from ..adb.manager import AdbManager
@@ -43,6 +43,7 @@ from ..adb.stream import (
 )
 from ..config import Settings, default_media_dirs
 from ..discovery import LanDiscovery, UDP_DISCOVERY_PORT
+from ..lang import t
 from ..media.audio import AudioPlayer, MultiCodecAudioReceiver
 from ..media.record import Recorder
 from ..media.video import VideoDecoder, save_frame_png
@@ -577,6 +578,7 @@ class PhoneWindow(QWidget):
     ):
         super().__init__()
         self.settings = settings
+        lang.use(str(settings.get("language", "vi")))
         self.grab_dir = grab_dir
         self._grabbed_standby = False
         self._grabbed_live = False
@@ -816,9 +818,9 @@ class PhoneWindow(QWidget):
         p.setFont(_ui_font(12, bold=False))
         p.setPen(QColor("#94a3b8"))
         subtitle = (
-            f"Đang kết nối: {self.backend.active_label}"
+            t("Đang kết nối: {}").format(self.backend.active_label)
             if self.backend.active_mode
-            else "Chiếu màn hình • Điều khiển • Truyền File"
+            else t("Chiếu màn hình • Điều khiển • Truyền File")
         )
         p.drawText(QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 22), Qt.AlignmentFlag.AlignCenter, subtitle)
         y += 34
@@ -835,7 +837,11 @@ class PhoneWindow(QWidget):
 
         p.setFont(_ui_font(11, bold=True))
         p.setPen(QColor("#93c5fd"))
-        p.drawText(QRectF(card_r.left() + 14, card_r.top() + 10, card_r.width() - 28, 18), Qt.AlignmentFlag.AlignLeft, "ID CỦA MÁY NÀY (BẤM ĐỂ SAO CHÉP)")
+        p.drawText(
+            QRectF(card_r.left() + 14, card_r.top() + 10, card_r.width() - 28, 18),
+            Qt.AlignmentFlag.AlignLeft,
+            t("ID CỦA MÁY NÀY (BẤM ĐỂ SAO CHÉP)"),
+        )
 
         p.setFont(_mono_font(21, bold=True))
         p.setPen(QColor("#f8fafc"))
@@ -850,9 +856,9 @@ class PhoneWindow(QWidget):
         p.drawText(
             QRectF(card_r.left() + 14, card_r.top() + 68, card_r.width() - 28, 18),
             Qt.AlignmentFlag.AlignLeft,
-            f"Mật khẩu phiên:  {self.settings.active_password()}   •   Cổng {self.backend.host_port}",
+            t("Mật khẩu phiên:  {}   •   Cổng {}").format(self.settings.active_password(), self.backend.host_port),
         )
-        ips_txt = f"Chế độ: {'Sẵn sàng nhận kết nối' if not self.backend.active_mode else self.backend.active_label}"
+        ips_txt = t("Chế độ: {}").format(t("Sẵn sàng nhận kết nối") if not self.backend.active_mode else self.backend.active_label)
         p.drawText(
             QRectF(card_r.left() + 14, card_r.top() + 92, card_r.width() - 28, 18),
             Qt.AlignmentFlag.AlignLeft,
@@ -862,10 +868,10 @@ class PhoneWindow(QWidget):
 
         # Action Buttons inside screen
         btns = [
-            ("connect", "Kết nối Điện thoại (Ctrl+K)", "#2563eb", "#1d4ed8"),
-            ("files", "Truyền File 2 chiều (Ctrl+F)", "#1e293b", "#334155"),
-            ("wizard", "Hướng dẫn USB / Cài APK", "#1e293b", "#334155"),
-            ("settings", "Cài đặt Chất lượng & Bảo mật", "#1e293b", "#334155"),
+            ("connect", t("Kết nối Điện thoại (Ctrl+K)"), "#2563eb", "#1d4ed8"),
+            ("files", t("Truyền File 2 chiều (Ctrl+F)"), "#1e293b", "#334155"),
+            ("wizard", t("Hướng dẫn USB / Cài APK"), "#1e293b", "#334155"),
+            ("settings", t("Cài đặt Chất lượng & Bảo mật"), "#1e293b", "#334155"),
         ]
         btn_h = 40.0
         btn_font_px = max(11, min(13, int((sr.width() - 2 * pad) / 21)))
@@ -891,7 +897,7 @@ class PhoneWindow(QWidget):
         p.drawText(
             QRectF(cx - (sr.width() - 24) / 2, sr.bottom() - 34, sr.width() - 24, 22),
             Qt.AlignmentFlag.AlignCenter,
-            "Chuột phải mở Menu  •  Kéo thả file vào đây để gửi",
+            t("Chuột phải mở Menu  •  Kéo thả file vào đây để gửi"),
         )
 
     def _paint_top_bar(self, p: QPainter, pr: QRectF) -> None:
@@ -939,8 +945,8 @@ class PhoneWindow(QWidget):
             ("close", "✕", 24),
             ("min", "—", 24),
             ("menu", "≡", 24),
-            ("files", "Tệp ⇄", 48),
-            ("connect", "Kết nối", 54),
+            ("files", t("Tệp ⇄"), 48),
+            ("connect", t("Kết nối"), 54),
         ]
         cur_right = bar_r.right() - 6
         p.setFont(_ui_font(11, bold=True))
@@ -981,9 +987,9 @@ class PhoneWindow(QWidget):
 
         third = nav_r.width() / 3.0
         items = [
-            ("back", "◁ Quay lại"),
-            ("home", "○ Home"),
-            ("recents", "□ Đa nhiệm"),
+            ("back", t("◁ Quay lại")),
+            ("home", t("○ Home")),
+            ("recents", t("□ Đa nhiệm")),
         ]
         p.setFont(_ui_font(11, bold=True))
         p.setPen(QColor("#cbd5e1"))
@@ -1321,6 +1327,9 @@ class PhoneWindow(QWidget):
     def open_settings_dialog(self) -> None:
         dlg = SettingsDialog(self.settings, parent=self)
         if dlg.exec():
+            lang.use(str(self.settings.get("language", "vi")))
+            if self.tray is not None:
+                self.tray.setContextMenu(self._build_menu())
             self.backend.discovery.update_info(device_name=str(self.settings["name"]))
             self._resize_to_phone_height(self.phone_height)
             self.update()
@@ -1648,108 +1657,108 @@ class PhoneWindow(QWidget):
         menu = QMenu(parent_widget or self)
         menu.setStyleSheet(APP_QSS)
 
-        act_conn = QAction("🔌 Kết nối Điện thoại / Đối tác... (Ctrl+K)", menu)
+        act_conn = QAction(t("🔌 Kết nối Điện thoại / Đối tác... (Ctrl+K)"), menu)
         act_conn.triggered.connect(self.open_connect_dialog)
         menu.addAction(act_conn)
 
-        act_files = QAction("📂 Truyền File 2 chiều & Chat kiểu UltraViewer (Ctrl+F)", menu)
+        act_files = QAction(t("📂 Truyền File 2 chiều & Chat kiểu UltraViewer (Ctrl+F)"), menu)
         act_files.triggered.connect(self.open_file_transfer_window)
         menu.addAction(act_files)
 
-        act_apps = QAction("🚀 Mở ứng dụng / link... (Ctrl+O)", menu)
+        act_apps = QAction(t("🚀 Mở ứng dụng / link... (Ctrl+O)"), menu)
         act_apps.triggered.connect(self.open_app_launcher)
         menu.addAction(act_apps)
 
-        act_photos = QAction("🖼️ Chép ảnh & video mới (ADB)...", menu)
+        act_photos = QAction(t("🖼️ Chép ảnh & video mới (ADB)..."), menu)
         act_photos.triggered.connect(self.open_photos_dialog)
         menu.addAction(act_photos)
 
-        act_vd = QAction("🖥️ Mở ứng dụng trong màn hình phụ (ADB)...", menu)
+        act_vd = QAction(t("🖥️ Mở ứng dụng trong màn hình phụ (ADB)..."), menu)
         act_vd.triggered.connect(self.open_virtual_display_dialog)
         menu.addAction(act_vd)
 
-        cam_menu = menu.addMenu("📷 Xem máy ảnh điện thoại (Android 12+)")
-        act_cam_back = QAction("Camera sau", cam_menu)
+        cam_menu = menu.addMenu(t("📷 Xem máy ảnh điện thoại (Android 12+)"))
+        act_cam_back = QAction(t("Camera sau"), cam_menu)
         act_cam_back.triggered.connect(lambda: self.open_camera_window("back"))
         cam_menu.addAction(act_cam_back)
-        act_cam_front = QAction("Camera trước", cam_menu)
+        act_cam_front = QAction(t("Camera trước"), cam_menu)
         act_cam_front.triggered.connect(lambda: self.open_camera_window("front"))
         cam_menu.addAction(act_cam_front)
 
         if self.backend.active_mode:
-            act_disc = QAction(f"❌ Ngắt kết nối ({self.backend.active_label})", menu)
+            act_disc = QAction(t("❌ Ngắt kết nối ({})").format(self.backend.active_label), menu)
             act_disc.triggered.connect(lambda: self.backend.submit(self.backend.disconnect_active()))
             menu.addAction(act_disc)
 
         menu.addSeparator()
 
-        act_ctrl = QAction("🖱️ Bật điều khiển chuột & bàn phím", menu)
+        act_ctrl = QAction(t("🖱️ Bật điều khiển chuột & bàn phím"), menu)
         act_ctrl.setCheckable(True)
         act_ctrl.setChecked(self.control_enabled)
         act_ctrl.triggered.connect(lambda v: setattr(self, "control_enabled", bool(v)))
         menu.addAction(act_ctrl)
 
-        act_shot = QAction("📸 Chụp màn hình PNG (Ctrl+S)", menu)
+        act_shot = QAction(t("📸 Chụp màn hình PNG (Ctrl+S)"), menu)
         act_shot.triggered.connect(lambda: self.save_screenshot(False))
         menu.addAction(act_shot)
 
-        rec_lbl = "⏹️ Dừng quay màn hình MP4 (Ctrl+R)" if self.recorder else "🔴 Quay video màn hình MP4 (Ctrl+R)"
+        rec_lbl = t("⏹️ Dừng quay màn hình MP4 (Ctrl+R)") if self.recorder else t("🔴 Quay video màn hình MP4 (Ctrl+R)")
         act_rec = QAction(rec_lbl, menu)
         act_rec.triggered.connect(self.toggle_recording)
         menu.addAction(act_rec)
 
-        act_rot = QAction("🔄 Xoay màn hình điện thoại", menu)
+        act_rot = QAction(t("🔄 Xoay màn hình điện thoại"), menu)
         act_rot.triggered.connect(lambda: self.backend.send_nav("rotate"))
         menu.addAction(act_rot)
 
         if self.backend.active_mode:
-            for label, key in (("🔊 Tăng âm lượng (Ctrl+↑)", "volume_up"), ("🔉 Giảm âm lượng (Ctrl+↓)", "volume_down")):
+            for label, key in ((t("🔊 Tăng âm lượng (Ctrl+↑)"), "volume_up"), (t("🔉 Giảm âm lượng (Ctrl+↓)"), "volume_down")):
                 act_vol = QAction(label, menu)
                 act_vol.triggered.connect(lambda _c=False, k=key: self.backend.send_nav(k))
                 menu.addAction(act_vol)
         if self.backend.scrcpy_session is not None:
-            for label, on in (("🌙 Tắt màn hình điện thoại, vẫn chiếu", False), ("💡 Bật lại màn hình điện thoại", True)):
+            for label, on in ((t("🌙 Tắt màn hình điện thoại, vẫn chiếu"), False), (t("💡 Bật lại màn hình điện thoại"), True)):
                 act_scr = QAction(label, menu)
                 act_scr.triggered.connect(lambda _c=False, v=on: self.backend.set_phone_screen(v))
                 menu.addAction(act_scr)
 
         menu.addSeparator()
 
-        act_top = QAction("📌 Luôn nổi trên cùng (Always on Top)", menu)
+        act_top = QAction(t("📌 Luôn nổi trên cùng (Always on Top)"), menu)
         act_top.setCheckable(True)
         act_top.setChecked(bool(self.settings.get("always_on_top", False)))
         act_top.triggered.connect(self.toggle_always_on_top)
         menu.addAction(act_top)
 
-        act_stats = QAction("📊 Hiện thông số luồng H.264 (Ctrl+I)", menu)
+        act_stats = QAction(t("📊 Hiện thông số luồng H.264 (Ctrl+I)"), menu)
         act_stats.setCheckable(True)
         act_stats.setChecked(self.show_stats)
         act_stats.triggered.connect(lambda v: (setattr(self, "show_stats", bool(v)), self.update()))
         menu.addAction(act_stats)
 
-        act_notif = QAction("🔔 Hiện thông báo điện thoại trên PC", menu)
+        act_notif = QAction(t("🔔 Hiện thông báo điện thoại trên PC"), menu)
         act_notif.setCheckable(True)
         act_notif.setChecked(bool(self.settings.get("show_phone_notifications", False)))
         act_notif.triggered.connect(self._toggle_phone_notifications)
         menu.addAction(act_notif)
 
-        op_menu = menu.addMenu("🌗 Độ trong suốt cửa sổ")
+        op_menu = menu.addMenu(t("🌗 Độ trong suốt cửa sổ"))
         for pct in (100, 90, 75, 50):
             val = pct / 100.0
             a = QAction(f"{pct}%", op_menu)
             a.triggered.connect(lambda _c=False, v=val: self._set_opacity(v))
             op_menu.addAction(a)
 
-        act_wiz = QAction("🛠️ Hướng dẫn USB / Cài PocketDeck.apk...", menu)
+        act_wiz = QAction(t("🛠️ Hướng dẫn USB / Cài PocketDeck.apk..."), menu)
         act_wiz.triggered.connect(self.open_wizard_dialog)
         menu.addAction(act_wiz)
 
-        act_set = QAction("⚙️ Cài đặt...", menu)
+        act_set = QAction(t("⚙️ Cài đặt..."), menu)
         act_set.triggered.connect(self.open_settings_dialog)
         menu.addAction(act_set)
 
         menu.addSeparator()
-        act_quit = QAction("Thoát PocketDeck", menu)
+        act_quit = QAction(t("Thoát PocketDeck"), menu)
         act_quit.triggered.connect(self._quit_app)
         menu.addAction(act_quit)
         return menu

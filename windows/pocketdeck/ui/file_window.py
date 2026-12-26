@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..lang import t
 from ..protocol.file_transfer import DirListing, FileSystemProvider, FsEntry, FsRoot, TransferProgress
 from .theme import APP_QSS, format_bytes, format_eta, format_speed
 
@@ -83,12 +84,12 @@ class _FsPaneWidget(QGroupBox):
 
         # Row 2: Up + Path bar + Refresh
         nav_row = QHBoxLayout()
-        self.btn_up = QPushButton("⬆ Lên")
+        self.btn_up = QPushButton(t("⬆ Lên"))
         self.btn_up.clicked.connect(self.go_up)
         self.path_edit = QLineEdit(initial_path)
         self.path_edit.setPlaceholderText("Đường dẫn thư mục...")
         self.path_edit.returnPressed.connect(lambda: self.navigate(self.path_edit.text().strip()))
-        self.btn_refresh = QPushButton("Làm mới")
+        self.btn_refresh = QPushButton(t("Làm mới"))
         self.btn_refresh.clicked.connect(self.refresh)
         nav_row.addWidget(self.btn_up)
         nav_row.addWidget(self.path_edit, 1)
@@ -101,11 +102,11 @@ class _FsPaneWidget(QGroupBox):
         self.filter_edit.setPlaceholderText("Lọc nhanh tên file/thư mục...")
         self.filter_edit.textChanged.connect(self._apply_filter)
 
-        self.btn_mkdir = QPushButton("+ Thư mục")
+        self.btn_mkdir = QPushButton(t("+ Thư mục"))
         self.btn_mkdir.clicked.connect(self._mkdir_prompt)
-        self.btn_rename = QPushButton("Đổi tên")
+        self.btn_rename = QPushButton(t("Đổi tên"))
         self.btn_rename.clicked.connect(self._rename_prompt)
-        self.btn_delete = QPushButton("Xoá")
+        self.btn_delete = QPushButton(t("Xoá"))
         self.btn_delete.clicked.connect(self._delete_prompt)
 
         tools_row.addWidget(self.filter_edit, 1)
@@ -116,7 +117,7 @@ class _FsPaneWidget(QGroupBox):
 
         # Row 4: File Table
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Tên", "Kích thước", "Ngày sửa"])
+        self.table.setHorizontalHeaderLabels([t("Tên"), t("Kích thước"), t("Ngày sửa")])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -346,7 +347,7 @@ class FileTransferWindow(QDialog):
         self._xfer_by_id: dict[str, TransferProgress] = {}
         self._refreshed_completed: set[str] = set()
 
-        self.setWindowTitle(f"Truyền File & Chat kiểu UltraViewer — {peer_label}")
+        self.setWindowTitle(t("Truyền File & Chat kiểu UltraViewer — {}").format(peer_label))
         self.resize(1120, 720)
         self.setStyleSheet(APP_QSS)
 
@@ -365,14 +366,14 @@ class FileTransferWindow(QDialog):
         panes_row.setSpacing(10)
 
         self.local_pane = _FsPaneWidget(
-            "💻 Máy tính của bạn (Windows)",
+            t("💻 Máy tính của bạn (Windows)"),
             provider=local_fs,
             submit_coro=submit_coro,
             initial_path=initial_local_dir,
             accept_external_drop=False,
         )
         self.remote_pane = _FsPaneWidget(
-            f"📱 Thiết bị đối tác ({peer_label})",
+            t("📱 Thiết bị đối tác ({})").format(peer_label),
             provider=remote_fs,
             submit_coro=submit_coro,
             initial_path=initial_remote_dir,
@@ -382,19 +383,19 @@ class FileTransferWindow(QDialog):
 
         mid_col = QVBoxLayout()
         mid_col.addStretch(1)
-        self.btn_send = QPushButton("Gửi sang  →")
+        self.btn_send = QPushButton(t("Gửi sang  →"))
         self.btn_send.setObjectName("PrimaryBtn")
         self.btn_send.setMinimumWidth(128)
         self.btn_send.setToolTip("Gửi các file / thư mục đang chọn ở khung bên trái sang thư mục hiện tại của đối tác")
         self.btn_send.clicked.connect(self.transfer_selected_to_remote)
 
-        self.btn_pull = QPushButton("←  Tải về")
+        self.btn_pull = QPushButton(t("←  Tải về"))
         self.btn_pull.setObjectName("PrimaryBtn")
         self.btn_pull.setMinimumWidth(128)
         self.btn_pull.setToolTip("Tải các file / thư mục đang chọn trên thiết bị đối tác về thư mục hiện tại của máy tính")
         self.btn_pull.clicked.connect(self.transfer_selected_to_local)
 
-        lbl_drag_hint = QLabel("Kéo-thả file từ\nExplorer vào khung\nbên phải để gửi")
+        lbl_drag_hint = QLabel(t("Kéo-thả file từ\nExplorer vào khung\nbên phải để gửi"))
         lbl_drag_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_drag_hint.setObjectName("MutedLabel")
 
@@ -418,7 +419,7 @@ class FileTransferWindow(QDialog):
 
         self.queue_table = QTableWidget(0, 7)
         self.queue_table.setHorizontalHeaderLabels(
-            ["Chiều", "Tên file", "Dung lượng", "Tiến độ", "Tốc độ", "Còn lại", "Trạng thái"]
+            [t("Chiều"), t("Tên file"), t("Dung lượng"), t("Tiến độ"), t("Tốc độ"), t("Còn lại"), t("Trạng thái")]
         )
         self.queue_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.queue_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -432,18 +433,18 @@ class FileTransferWindow(QDialog):
         queue_layout.addWidget(self.queue_table, 1)
 
         q_btns = QHBoxLayout()
-        self.btn_pause_resume = QPushButton("Tạm dừng / Tiếp tục")
+        self.btn_pause_resume = QPushButton(t("Tạm dừng / Tiếp tục"))
         self.btn_pause_resume.setEnabled(pause_fn is not None and resume_fn is not None)
         self.btn_pause_resume.clicked.connect(self._toggle_pause_selected)
 
-        self.btn_cancel_xfer = QPushButton("Huỷ luồng chọn")
+        self.btn_cancel_xfer = QPushButton(t("Huỷ luồng chọn"))
         self.btn_cancel_xfer.setEnabled(cancel_fn is not None)
         self.btn_cancel_xfer.clicked.connect(self._cancel_selected)
 
-        btn_open_local = QPushButton("Mở thư mục máy tính")
+        btn_open_local = QPushButton(t("Mở thư mục máy tính"))
         btn_open_local.clicked.connect(self._open_local_folder)
 
-        btn_clear_done = QPushButton("Xoá mục hoàn tất")
+        btn_clear_done = QPushButton(t("Xoá mục hoàn tất"))
         btn_clear_done.clicked.connect(self._clear_completed_rows)
 
         q_btns.addWidget(self.btn_pause_resume)
@@ -453,7 +454,7 @@ class FileTransferWindow(QDialog):
         q_btns.addWidget(btn_clear_done)
         queue_layout.addLayout(q_btns)
 
-        chat_box = QGroupBox("Trò chuyện nhanh (Chat)")
+        chat_box = QGroupBox(t("Trò chuyện nhanh (Chat)"))
         chat_layout = QVBoxLayout(chat_box)
         self.chat_log = QTextEdit()
         self.chat_log.setReadOnly(True)
@@ -463,7 +464,7 @@ class FileTransferWindow(QDialog):
         )
         self.chat_input.setEnabled(send_chat_fn is not None)
         self.chat_input.returnPressed.connect(self.send_chat_message)
-        self.btn_send_chat = QPushButton("Gửi")
+        self.btn_send_chat = QPushButton(t("Gửi"))
         self.btn_send_chat.setObjectName("PrimaryBtn")
         self.btn_send_chat.setEnabled(send_chat_fn is not None)
         self.btn_send_chat.clicked.connect(self.send_chat_message)

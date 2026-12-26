@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from ..adb.manager import AdbDevice, AdbManager
 from ..config import Settings, format_partner_id
 from ..discovery import DiscoveredPeer, LanDiscovery, local_ipv4_addresses
+from ..lang import t
 from .setup_wizard import SetupWizardDialog
 from .theme import APP_QSS
 
@@ -55,7 +56,7 @@ class ConnectDialog(QDialog):
         self._scanning = False
         self._closed = False
 
-        self.setWindowTitle("Kết nối PocketDeck — Điều khiển & Truyền File")
+        self.setWindowTitle(t("Kết nối PocketDeck — Điều khiển & Truyền File"))
         self.setMinimumWidth(680)
         self.setStyleSheet(APP_QSS)
         self._scan_ready.connect(self._populate_discovered)
@@ -68,11 +69,11 @@ class ConnectDialog(QDialog):
         cards_row.setSpacing(12)
 
         # --- Left Card: Allow Remote Control ---
-        my_box = QGroupBox("Cho phép điều khiển / nhận file")
+        my_box = QGroupBox(t("Cho phép điều khiển / nhận file"))
         my_layout = QVBoxLayout(my_box)
         my_layout.setSpacing(8)
 
-        lbl_my_id_cap = QLabel("ID của bạn")
+        lbl_my_id_cap = QLabel(t("ID của bạn"))
         lbl_my_id_cap.setObjectName("MutedLabel")
         my_layout.addWidget(lbl_my_id_cap)
 
@@ -80,13 +81,13 @@ class ConnectDialog(QDialog):
         self.lbl_my_id = QLabel(self.settings.formatted_id)
         self.lbl_my_id.setObjectName("BigCode")
         self.lbl_my_id.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        btn_copy_id = QPushButton("Sao chép")
+        btn_copy_id = QPushButton(t("Sao chép"))
         btn_copy_id.clicked.connect(self._copy_my_credentials)
         id_row.addWidget(self.lbl_my_id, 1)
         id_row.addWidget(btn_copy_id)
         my_layout.addLayout(id_row)
 
-        lbl_my_pw_cap = QLabel("Mật khẩu phiên (6 số)")
+        lbl_my_pw_cap = QLabel(t("Mật khẩu phiên (6 số)"))
         lbl_my_pw_cap.setObjectName("MutedLabel")
         my_layout.addWidget(lbl_my_pw_cap)
 
@@ -94,7 +95,7 @@ class ConnectDialog(QDialog):
         self.lbl_my_pw = QLabel(self.settings.active_password())
         self.lbl_my_pw.setObjectName("BigCode")
         self.lbl_my_pw.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        btn_refresh_pw = QPushButton("Đổi mới")
+        btn_refresh_pw = QPushButton(t("Đổi mới"))
         btn_refresh_pw.clicked.connect(self._refresh_password)
         pw_row.addWidget(self.lbl_my_pw, 1)
         pw_row.addWidget(btn_refresh_pw)
@@ -108,7 +109,7 @@ class ConnectDialog(QDialog):
         self._update_lan_label()
 
         # --- Right Card: Connect to Partner ---
-        peer_box = QGroupBox("Điều khiển / Truyền file tới Đối tác")
+        peer_box = QGroupBox(t("Điều khiển / Truyền file tới Đối tác"))
         peer_form = QFormLayout(peer_box)
         peer_form.setSpacing(10)
 
@@ -116,7 +117,7 @@ class ConnectDialog(QDialog):
         self.target_combo.setEditable(True)
         self.target_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         if self.target_combo.lineEdit() is not None:
-            self.target_combo.lineEdit().setPlaceholderText("Nhập ID 9 số (vd: 482 910 375) hoặc IP:Cổng")
+            self.target_combo.lineEdit().setPlaceholderText(t("Nhập ID 9 số (vd: 482 910 375) hoặc IP:Cổng"))
         for rec in self.settings.get("recent_partners") or []:
             rid = str(rec.get("id") or "")
             rname = str(rec.get("name") or "")
@@ -124,20 +125,20 @@ class ConnectDialog(QDialog):
                 disp = f"{format_partner_id(rid)} — {rname}" if rname else format_partner_id(rid)
                 self.target_combo.addItem(disp, rid)
         self.target_combo.currentIndexChanged.connect(self._on_recent_picked)
-        peer_form.addRow("ID đối tác:", self.target_combo)
+        peer_form.addRow(t("ID đối tác:"), self.target_combo)
 
         self.pw_edit = QLineEdit()
-        self.pw_edit.setPlaceholderText("Nhập mật khẩu 6 số hiển thị trên điện thoại")
+        self.pw_edit.setPlaceholderText(t("Nhập mật khẩu 6 số hiển thị trên điện thoại"))
         self.pw_edit.returnPressed.connect(self._connect_partner_clicked)
-        peer_form.addRow("Mật khẩu:", self.pw_edit)
+        peer_form.addRow(t("Mật khẩu:"), self.pw_edit)
 
-        self.rad_mirror = QRadioButton("Chiếu màn hình & Điều khiển từ xa")
-        self.rad_files = QRadioButton("Mở ngay cửa sổ Truyền File 2 chiều (kiểu UltraViewer)")
+        self.rad_mirror = QRadioButton(t("Chiếu màn hình & Điều khiển từ xa"))
+        self.rad_files = QRadioButton(t("Mở ngay cửa sổ Truyền File 2 chiều (kiểu UltraViewer)"))
         self.rad_mirror.setChecked(True)
         peer_form.addRow("", self.rad_mirror)
         peer_form.addRow("", self.rad_files)
 
-        self.btn_connect = QPushButton("Kết nối tới đối tác  →")
+        self.btn_connect = QPushButton(t("Kết nối tới đối tác  →"))
         self.btn_connect.setObjectName("PrimaryBtn")
         self.btn_connect.clicked.connect(self._connect_partner_clicked)
         peer_form.addRow("", self.btn_connect)
@@ -147,7 +148,7 @@ class ConnectDialog(QDialog):
         root.addLayout(cards_row)
 
         # --- Bottom Box: Auto-Discovered LAN & USB ADB Devices ---
-        disc_box = QGroupBox("Thiết bị phát hiện tự động trong mạng Wi-Fi & Cáp USB (ADB)")
+        disc_box = QGroupBox(t("Thiết bị phát hiện tự động trong mạng Wi-Fi & Cáp USB (ADB)"))
         disc_layout = QVBoxLayout(disc_box)
 
         self.peer_list = QListWidget()
@@ -156,16 +157,16 @@ class ConnectDialog(QDialog):
         disc_layout.addWidget(self.peer_list)
 
         disc_btns = QHBoxLayout()
-        self.btn_scan = QPushButton("Quét lại thiết bị")
+        self.btn_scan = QPushButton(t("Quét lại thiết bị"))
         self.btn_scan.clicked.connect(self.refresh_devices)
 
-        self.btn_use_selected = QPushButton("Kết nối thiết bị đang chọn")
+        self.btn_use_selected = QPushButton(t("Kết nối thiết bị đang chọn"))
         self.btn_use_selected.clicked.connect(self._connect_selected_item)
 
-        btn_wizard = QPushButton("Hướng dẫn USB / Cài PocketDeck.apk...")
+        btn_wizard = QPushButton(t("Hướng dẫn USB / Cài PocketDeck.apk..."))
         btn_wizard.clicked.connect(self._open_wizard)
 
-        btn_close = QPushButton("Đóng")
+        btn_close = QPushButton(t("Đóng"))
         btn_close.clicked.connect(self.close)
 
         disc_btns.addWidget(self.btn_scan)
