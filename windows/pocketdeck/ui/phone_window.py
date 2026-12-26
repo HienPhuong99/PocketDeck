@@ -52,6 +52,7 @@ from ..protocol.session import DeckLinkHostServer, DeckLinkSession, PeerInfo, Se
 from .app_launcher import AppLauncherDialog
 from .connect_panel import ConnectDialog
 from .file_window import FileTransferWindow
+from .photos_window import PhotosDialog
 from .settings_dialog import SettingsDialog
 from .setup_wizard import SetupWizardDialog
 from .theme import APP_QSS, format_bytes, make_app_icon
@@ -1124,6 +1125,33 @@ class PhoneWindow(QWidget):
         )
         dlg.exec()
 
+    def open_photos_dialog(self) -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối điện thoại qua cáp USB / ADB để chép ảnh")
+            return
+        raw_dir = str(self.settings.get("photos_dir") or "").strip()
+        dest_folder = Path(raw_dir) if raw_dir else (default_media_dirs()[0] / "Camera")
+        index_path = self.settings.data_dir / "copied_photos.json"
+
+        def _on_folder_changed(new_dir: Path) -> None:
+            self.settings["photos_dir"] = str(new_dir)
+            self.settings.save()
+
+        def _on_saved(folder: Path, count: int) -> None:
+            self.show_hint(f"Đã chép {count} ảnh/video mới vào {folder.name}")
+
+        dlg = PhotosDialog(
+            parent=self,
+            adb=self.backend.adb,
+            serial=serial,
+            dest_folder=dest_folder,
+            index_path=index_path,
+            on_folder_changed=_on_folder_changed,
+            on_saved=_on_saved,
+        )
+        dlg.exec()
+
     def open_connect_dialog(self, prefer_files: bool = False) -> None:
         dlg = ConnectDialog(
             settings=self.settings,
@@ -1548,6 +1576,10 @@ class PhoneWindow(QWidget):
         act_apps = QAction("🚀 Mở ứng dụng / link... (Ctrl+O)", menu)
         act_apps.triggered.connect(self.open_app_launcher)
         menu.addAction(act_apps)
+
+        act_photos = QAction("🖼️ Chép ảnh & video mới (ADB)...", menu)
+        act_photos.triggered.connect(self.open_photos_dialog)
+        menu.addAction(act_photos)
 
         if self.backend.active_mode:
             act_disc = QAction(f"❌ Ngắt kết nối ({self.backend.active_label})", menu)

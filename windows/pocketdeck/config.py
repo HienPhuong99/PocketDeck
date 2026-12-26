@@ -88,6 +88,7 @@ class Settings:
         "show_nav_bar": True,
         "visible_on_lan": True,
         "download_dir": "",
+        "photos_dir": "",
         "window_x": None,
         "window_y": None,
         "window_h": 760,
