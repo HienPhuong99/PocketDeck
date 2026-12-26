@@ -214,6 +214,7 @@ fun SettingsTab() {
     var bitrate by rememberSaveable(current.bitrateMbps) { mutableIntStateOf(current.bitrateMbps) }
     var fps by rememberSaveable(current.fps) { mutableIntStateOf(current.fps) }
     var shareAudio by rememberSaveable(current.shareInternalAudio) { mutableStateOf(current.shareInternalAudio) }
+    var forwardNotifs by rememberSaveable(current.forwardNotifications) { mutableStateOf(current.forwardNotifications) }
     var airPlayHevc by rememberSaveable(current.airPlayHevc) { mutableStateOf(current.airPlayHevc) }
 
     Column(
@@ -292,6 +293,18 @@ fun SettingsTab() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Chuyển thông báo điện thoại sang PC", style = MaterialTheme.typography.bodyMedium)
+                        Text("Mặc định tắt; cần cấp quyền Truy cập thông báo bên dưới", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    Switch(checked = forwardNotifs, onCheckedChange = { forwardNotifs = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("AirPlay H.265 / 4K (thử nghiệm)", style = MaterialTheme.typography.bodyMedium)
                         Text("Tắt rồi bật lại đầu nhận AirPlay để áp dụng", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
@@ -307,6 +320,7 @@ fun SettingsTab() {
                             bitrateMbps = bitrate,
                             fps = fps,
                             shareInternalAudio = shareAudio,
+                            forwardNotifications = forwardNotifs,
                             airPlayHevc = airPlayHevc,
                         )
                     },
@@ -338,6 +352,17 @@ fun SettingsTab() {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Mở Cài đặt Trợ năng (Điều khiển cảm ứng)")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Mở Quyền Truy cập Thông báo (Thông báo sang PC)")
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

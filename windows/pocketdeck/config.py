@@ -82,6 +82,7 @@ class Settings:
         "fps": 60,
         "bitrate_mbps": 8,
         "audio": True,
+        "show_phone_notifications": False,
         "always_on_top": False,
         "opacity": 1.0,
         "keep_awake": True,

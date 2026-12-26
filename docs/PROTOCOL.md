@@ -64,6 +64,7 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
 | `0x06` | `CH_FILE_DATA` | Binary (`16-byte transfer_id_uuid` + `uint64 offset` + raw chunk bytes, mặc định 256 KiB/chunk) | Truyền dữ liệu file tốc độ cao, tách riêng khỏi JSON để đạt băng thông Wi-Fi tối đa và không tốn bộ nhớ Base64! |
 | `0x07` | `CH_CHAT` | UTF-8 JSON | Tin nhắn Chat trực tiếp (`{"id": "...", "sender": "...", "text": "...", "ts": 1700000000}`) giống cửa sổ Chat của UltraViewer. |
 | `0x08` | `CH_CLIPBOARD` | UTF-8 JSON | Đồng bộ Clipboard 2 chiều (`{"text": "..."}`). |
+| `0x09` | `CH_NOTIFICATION` | UTF-8 JSON | Thông báo từ điện thoại gửi sang PC (`{"op":"posted"|"removed","key":"...","package":"...","app_name":"...","title":"...","text":"...","ts":1730000000000}`). Mặc định tắt; chỉ gửi khi người dùng chủ động bật. |
 
 ---
 

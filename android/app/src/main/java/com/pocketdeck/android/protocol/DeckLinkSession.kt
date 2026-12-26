@@ -41,6 +41,7 @@ data class SessionCallbacks(
     val onControl: ((Map<String, Any?>) -> Unit)? = null,
     val onChat: ((Map<String, Any?>) -> Unit)? = null,
     val onClipboard: ((String) -> Unit)? = null,
+    val onNotification: ((Map<String, Any?>) -> Unit)? = null,
     val onTransferProgress: ((TransferProgress) -> Unit)? = null,
     val onFileSaved: ((File) -> Unit)? = null,
     val onDisconnected: ((String) -> Unit)? = null
@@ -158,6 +159,10 @@ class DeckLinkSession(
         sendJson(DeckLinkFraming.CH_CLIPBOARD, mapOf("text" to text))
     }
 
+    suspend fun sendNotification(payload: Map<String, Any?>) {
+        sendJson(DeckLinkFraming.CH_NOTIFICATION, payload)
+    }
+
     private suspend fun dispatch(channel: Int, body: ByteArray) {
         when (channel) {
             DeckLinkFraming.CH_VIDEO -> callbacks.onVideo?.invoke(DeckLinkFraming.unpackVideoPayload(body))
@@ -169,6 +174,9 @@ class DeckLinkSession(
             DeckLinkFraming.CH_CLIPBOARD -> {
                 val obj = DeckLinkFraming.unpackJson(body)
                 callbacks.onClipboard?.invoke(obj.strVal("text"))
+            }
+            DeckLinkFraming.CH_NOTIFICATION -> {
+                callbacks.onNotification?.invoke(DeckLinkFraming.unpackJson(body))
             }
         }
     }
@@ -235,7 +243,7 @@ object DeckLinkConnector {
                 "client_nonce" to DeckLinkFraming.toHex(clientNonce),
                 "share" to DeckLinkFraming.toHex(clientShare),
                 "proof" to proof,
-                "requested" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard")
+                "requested" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications")
             )
             output.write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 0L, DeckLinkFraming.packJson(authReq)))
             output.flush()
@@ -371,6 +379,13 @@ class DeckLinkHostServer(
         }
     }
 
+    suspend fun broadcastNotification(payload: Map<String, Any?>) {
+        val snapshot = synchronized(sessions) { sessions.toList() }
+        for (sess in snapshot) {
+            runCatching { sess.sendNotification(payload) }
+        }
+    }
+
     private fun handleClient(sock: Socket) {
         val remoteIp = sock.inetAddress?.hostAddress ?: "0.0.0.0"
         // Each handshake blocks a thread of Dispatchers.IO, which the whole app shares (64 threads)
@@ -400,7 +415,7 @@ class DeckLinkHostServer(
                 "platform" to platform,
                 "server_nonce" to DeckLinkFraming.toHex(serverNonce),
                 "share" to DeckLinkFraming.toHex(serverShare),
-                "capabilities" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard")
+                "capabilities" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications")
             )
             output.write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 0L, DeckLinkFraming.packJson(hello)))
             output.flush()
