@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -66,6 +67,17 @@ class SessionCallbacks:
     on_disconnected: Callable[[str], None] | None = None
 
 
+def _notice_dead_link(writer: asyncio.StreamWriter) -> None:
+    """Ends a silent connection about 15 s after Wi-Fi is gone, instead of waiting on it forever."""
+    sock = writer.get_extra_info("socket")
+    if sock is None:
+        return
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 5)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 2)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5)
+
+
 class DeckLinkSession:
     """Active authenticated DeckLink v2 session (either client or server side)."""
 
@@ -89,6 +101,7 @@ class DeckLinkSession:
         self.callbacks = callbacks or SessionCallbacks()
         self._write_lock = asyncio.Lock()
         self._closed = False
+        _notice_dead_link(writer)
         self._read_task: asyncio.Task[None] | None = None
 
         self.files = FileTransferManager(
@@ -174,8 +187,11 @@ class DeckLinkSession:
                 codec, rate, ch, pts_us, data = unpack_audio_payload(body)
                 self.callbacks.on_audio(codec, rate, ch, pts_us, data)
         elif channel == CH_CONTROL:
-            if self.callbacks.on_control is not None:
-                self.callbacks.on_control(unpack_json(body))
+            msg = unpack_json(body)
+            if msg.get("action") == "bye":  # the partner hung up on purpose: do not call back
+                await self.close("peer_closed")
+            elif self.callbacks.on_control is not None:
+                self.callbacks.on_control(msg)
         elif channel == CH_FILE_CTRL:
             await self.files.handle_control(unpack_json(body))
         elif channel == CH_FILE_DATA:

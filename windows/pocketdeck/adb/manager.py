@@ -83,6 +83,8 @@ def find_adb_and_scrcpy() -> tuple[Path | None, Path | None]:
             Path.home() / ".pocketdeck-tools" / "android-sdk" / "platform-tools",
         ]
     )
+    if os.environ.get("LOCALAPPDATA"):  # where Android Studio puts it
+        candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Android" / "Sdk" / "platform-tools")
 
     adb_path: Path | None = None
     server_path: Path | None = None

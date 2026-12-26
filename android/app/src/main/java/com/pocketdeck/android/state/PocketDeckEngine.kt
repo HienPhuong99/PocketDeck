@@ -29,9 +29,11 @@ import com.pocketdeck.android.services.RemoteControlService
 import com.pocketdeck.android.services.ScreenShareService
 import com.pocketdeck.android.services.formatPartnerId
 import com.pocketdeck.android.services.localIpv4Addresses
+import com.pocketdeck.android.services.realScreenSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -199,6 +201,9 @@ object PocketDeckEngine {
         )
 
         startHostAndDiscovery()
+        RemoteControlService.onCopied = { text ->
+            activeSession?.let { sess -> scope.launch { runCatching { sess.sendClipboard(text) } } }
+        }
     }
 
     fun defaultDownloadDir(): File {
@@ -226,14 +231,13 @@ object PocketDeckEngine {
 
     private fun startHostAndDiscovery() {
         val st = _settings.value
-        val dm = appContext.resources.displayMetrics
         val srv = DeckLinkHostServer(
             deviceId = st.deviceId,
             deviceName = st.deviceName,
             passwordProvider = { _settings.value.activePassword },
             requestedPort = 7200,
             platform = "android",
-            screenSizeProvider = { dm.widthPixels to dm.heightPixels },
+            screenSizeProvider = { realScreenSize(appContext) },
             localFsProvider = { localFs },
             downloadDir = defaultDownloadDir(),
             sessionFactory = { peer -> makeCallbacks(peer, isInbound = true) },
@@ -369,7 +373,13 @@ object PocketDeckEngine {
     fun disconnectActiveSession() {
         val prev = activeSession
         activeSession = null
-        prev?.close("user_disconnect")
+        prev?.let { sess ->
+            sess.postControl("bye") // so that the partner does not call back
+            scope.launch {
+                delay(300)
+                sess.close("user_disconnect")
+            }
+        }
         remotePcmPlayer.close()
         _connection.value = ActiveConnectionState()
     }
@@ -427,6 +437,7 @@ object PocketDeckEngine {
                 }
             },
             onDisconnected = {
+                if (isInbound) RemoteControlService.instance.value?.releaseTouches()
                 if (activeSession?.isClosed == true) {
                     activeSession = null
                     remotePcmPlayer.close()

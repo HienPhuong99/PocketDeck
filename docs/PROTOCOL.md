@@ -57,7 +57,7 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
 | Mã | Tên kênh | Định dạng Payload (trước khi bọc AES-GCM) | Mô tả |
 |---|---|---|---|
 | `0x01` | `CH_AUTH` | UTF-8 JSON | Bắt tay phiên bản, trao đổi `nonce` 32-byte, trao đổi khoá CPace theo mật khẩu, xác nhận bằng HMAC-SHA256 + thông tin thiết bị. |
-| `0x02` | `CH_CONTROL` | UTF-8 JSON | Sự kiện điều khiển: `tap`, `long_press`, `swipe`, `touch_down`, `touch_move`, `touch_up`, `scroll`, `key`, `text` (hỗ trợ đầy đủ Unicode Tiếng Việt), `global_action` (`back`, `home`, `recents`, `notifications`, `lock`), `quality_request`, `ping`/`pong`. |
+| `0x02` | `CH_CONTROL` | UTF-8 JSON | Sự kiện điều khiển: `tap`, `long_press`, `swipe`, `touch_down`, `touch_move`, `touch_up`, `scroll`, `key`, `text` (hỗ trợ đầy đủ Unicode Tiếng Việt), `global_action` (`back`, `home`, `recents`, `notifications`, `lock`), `quality_request`, `ping`/`pong`, `bye` (bên kia chủ động ngắt, đừng tự nối lại). |
 | `0x03` | `CH_VIDEO` | Binary (`uint8 kind` + `uint64 pts_us` + `uint16 width` + `uint16 height` + Annex-B H.264 bytes) | `kind=1`: SPS/PPS config + kích thước khung hình; `kind=0`: H.264 access unit độ trễ thấp. |
 | `0x04` | `CH_AUDIO` | Binary (`uint8 codec` + `uint32 sample_rate` + `uint8 channels` + `uint64 pts_us` + audio bytes) | `codec=1`: PCM S16LE; `codec=2`: Opus; `codec=3`: AAC. |
 | `0x05` | `CH_FILE_CTRL` | UTF-8 JSON | Điều khiển Truyền File kiểu UltraViewer: `fs_roots`, `fs_list`, `fs_mkdir`, `fs_delete`, `fs_rename`, `xfer_offer`, `xfer_accept` (kèm `resume_offset`), `xfer_complete` (kiểm tra `sha256`), `xfer_cancel`, `xfer_pause`, `xfer_error`. |

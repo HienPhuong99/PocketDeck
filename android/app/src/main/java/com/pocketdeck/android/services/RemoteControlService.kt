@@ -6,8 +6,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Path
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,8 +23,12 @@ import kotlin.math.hypot
  */
 class RemoteControlService : AccessibilityService() {
 
-    private val strokePoints = ArrayList<Pair<Float, Float>>(32)
-    private var downTimestampMs: Long = 0L
+    /** Last stroke sent for each finger that is still down, to continue it. */
+    private val openStrokes = HashMap<Any, GestureDescription.StrokeDescription>()
+    private val touch = LiveTouch(SystemClock::uptimeMillis, ::dispatchChunk)
+    private var scrollBusy = false
+    private var scrollDx = 0f
+    private var scrollDy = 0f
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -44,41 +50,21 @@ class RemoteControlService : AccessibilityService() {
 
     @Synchronized
     fun handleControlMessage(msg: Map<String, Any?>) {
-        val dm = resources.displayMetrics
-        val sw = dm.widthPixels.coerceAtLeast(1)
-        val sh = dm.heightPixels.coerceAtLeast(1)
+        val (sw, sh) = realScreenSize(this)
 
         val action = msg["action"]?.toString() ?: return
         when (action) {
             "touch_down" -> {
                 val (px, py) = resolveScreenCoords(msg, sw, sh)
-                strokePoints.clear()
-                strokePoints.add(px to py)
-                downTimestampMs = System.currentTimeMillis()
+                touch.down(pointerId(msg), px.toInt(), py.toInt())
             }
             "touch_move" -> {
-                if (strokePoints.isNotEmpty() && strokePoints.size < 32) {
-                    val (px, py) = resolveScreenCoords(msg, sw, sh)
-                    val (lx, ly) = strokePoints.last()
-                    if (hypot(px - lx, py - ly) >= 6f) {
-                        strokePoints.add(px to py)
-                    }
-                }
+                val (px, py) = resolveScreenCoords(msg, sw, sh)
+                touch.move(pointerId(msg), px.toInt(), py.toInt())
             }
             "touch_up" -> {
                 val (px, py) = resolveScreenCoords(msg, sw, sh)
-                if (strokePoints.isEmpty()) {
-                    dispatchTapOrSwipe(listOf(px to py), 45L)
-                } else {
-                    val (lx, ly) = strokePoints.last()
-                    if (hypot(px - lx, py - ly) >= 2f) {
-                        strokePoints.add(px to py)
-                    }
-                    val heldMs = (System.currentTimeMillis() - downTimestampMs).coerceIn(40L, 2500L)
-                    val pts = strokePoints.toList()
-                    strokePoints.clear()
-                    dispatchTapOrSwipe(pts, heldMs)
-                }
+                touch.up(pointerId(msg), px.toInt(), py.toInt())
             }
             "tap" -> {
                 val (px, py) = resolveScreenCoords(msg, sw, sh)
@@ -86,15 +72,10 @@ class RemoteControlService : AccessibilityService() {
             }
             "scroll" -> {
                 val (px, py) = resolveScreenCoords(msg, sw, sh)
-                val vscroll = (msg["vscroll"] as? Number)?.toFloat() ?: 0f
-                val hscroll = (msg["hscroll"] as? Number)?.toFloat() ?: 0f
-                val dy = (vscroll * sh * 0.16f).coerceIn(-sh * 0.35f, sh * 0.35f)
-                val dx = (hscroll * sw * 0.16f).coerceIn(-sw * 0.35f, sw * 0.35f)
-                val endX = (px + dx).coerceIn(1f, sw - 2f)
-                val endY = (py + dy).coerceIn(1f, sh - 2f)
-                if (hypot(endX - px, endY - py) >= 4f) {
-                    dispatchTapOrSwipe(listOf(px to py, endX to endY), 110L)
-                }
+                if (touch.isActive) return
+                scrollDx += ((msg["hscroll"] as? Number)?.toFloat() ?: 0f) * sw * 0.16f
+                scrollDy += ((msg["vscroll"] as? Number)?.toFloat() ?: 0f) * sh * 0.16f
+                playScroll(px, py, sw, sh)
             }
             "key", "nav" -> {
                 val key = (msg["key"] ?: msg["name"])?.toString()?.lowercase() ?: return
@@ -109,7 +90,27 @@ class RemoteControlService : AccessibilityService() {
                         }
                     }
                     "enter" -> handleEnterKey()
-                    "backspace" -> handleBackspaceKey()
+                    "backspace" -> deleteNextToCursor(forward = false)
+                    "delete" -> deleteNextToCursor(forward = true)
+                    "left", "right", "up", "down" ->
+                        moveCursor(key, extend = msg["shift"] == true, byWord = msg["ctrl"] == true)
+                    "move_end" -> findFocusedEditable()?.let { n ->
+                        val end = shownText(n).length
+                        select(n, if (msg["shift"] == true) n.textSelectionStart.coerceIn(0, end) else end, end)
+                    }
+                    "select_all" -> findFocusedEditable()?.let { select(it, 0, shownText(it).length) }
+                    "copy" -> copySelection(AccessibilityNodeInfo.ACTION_COPY)
+                    "cut" -> copySelection(AccessibilityNodeInfo.ACTION_CUT)
+                    "volume_up", "volume_down" -> (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                        .adjustSuggestedStreamVolume(
+                            if (key == "volume_up") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.FLAG_SHOW_UI,
+                        )
+                    "page_up", "page_down" -> if (!touch.isActive) {
+                        scrollDy += (if (key == "page_up") 1 else -1) * sh * 0.35f
+                        playScroll(sw / 2f, sh / 2f, sw, sh)
+                    }
                 }
             }
             "text" -> {
@@ -134,8 +135,67 @@ class RemoteControlService : AccessibilityService() {
         return ((rx / refW) * sw).coerceIn(1f, sw - 2f) to ((ry / refH) * sh).coerceIn(1f, sh - 2f)
     }
 
-    private fun dispatchTapOrSwipe(points: List<Pair<Float, Float>>, durationMs: Long) {
-        if (points.isEmpty()) return
+    private fun pointerId(msg: Map<String, Any?>): Int = (msg["pointer"] as? Number)?.toInt() ?: 0
+
+    /** Lifts every finger, so that a session that ends in the middle of a drag leaves nothing pressed. */
+    @Synchronized
+    fun releaseTouches() = touch.liftAll()
+
+    private fun dispatchChunk(strokes: List<LiveTouch.Stroke>, durationMs: Long): Boolean {
+        val builder = GestureDescription.Builder()
+        val joining = strokes.any { !it.starts }
+        for (s in strokes) {
+            val path = Path()
+            s.points.forEachIndexed { i, (x, y) ->
+                if (i == 0) path.moveTo(x.toFloat(), y.toFloat()) else path.lineTo(x.toFloat(), y.toFloat())
+            }
+            val before = openStrokes.remove(s.finger)
+            val stroke = before?.continueStroke(path, 0L, durationMs, !s.ends)
+                // A finger that joins others already down must miss the first step, or Android drops the gesture
+                ?: (if (joining) 1L else 0L).let { GestureDescription.StrokeDescription(path, it, durationMs - it, !s.ends) }
+            if (!s.ends) openStrokes[s.finger] = stroke
+            builder.addStroke(stroke)
+        }
+        val sent = runCatching { dispatchGesture(builder.build(), chunkCallback, null) }.getOrDefault(false)
+        if (!sent) openStrokes.clear()
+        return sent
+    }
+
+    private val chunkCallback = object : GestureResultCallback() {
+        override fun onCompleted(gestureDescription: GestureDescription?) =
+            synchronized(this@RemoteControlService) { touch.chunkDone() }
+
+        override fun onCancelled(gestureDescription: GestureDescription?) =
+            synchronized(this@RemoteControlService) {
+                openStrokes.clear()
+                touch.cancelled()
+            }
+    }
+
+    /** Wheel steps that arrive while a scroll plays are added up: a new gesture would cut the running one short. */
+    private fun playScroll(px: Float, py: Float, sw: Int, sh: Int) {
+        if (scrollBusy) return
+        val endX = (px + scrollDx.coerceIn(-sw * 0.35f, sw * 0.35f)).coerceIn(1f, sw - 2f)
+        val endY = (py + scrollDy.coerceIn(-sh * 0.35f, sh * 0.35f)).coerceIn(1f, sh - 2f)
+        scrollDx = 0f
+        scrollDy = 0f
+        if (hypot(endX - px, endY - py) < 4f) return
+        scrollBusy = dispatchTapOrSwipe(listOf(px to py, endX to endY), 110L, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = next()
+            override fun onCancelled(gestureDescription: GestureDescription?) = next()
+            private fun next() = synchronized(this@RemoteControlService) {
+                scrollBusy = false
+                playScroll(px, py, sw, sh)
+            }
+        })
+    }
+
+    private fun dispatchTapOrSwipe(
+        points: List<Pair<Float, Float>>,
+        durationMs: Long,
+        callback: GestureResultCallback? = null,
+    ): Boolean {
+        if (points.isEmpty()) return false
         val path = Path()
         path.moveTo(points[0].first, points[0].second)
         for (i in 1 until points.size) {
@@ -143,37 +203,35 @@ class RemoteControlService : AccessibilityService() {
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        runCatching { dispatchGesture(gesture, null, null) }
+        return runCatching { dispatchGesture(gesture, callback, null) }.getOrDefault(false)
     }
 
-    private fun findFocusedEditable(): AccessibilityNodeInfo? {
+    private fun findFocusedEditable(): AccessibilityNodeInfo? = locateEditable()?.apply { refresh() }
+
+    private fun locateEditable(): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
         root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { if (it.isEditable) return it }
+        // Jetpack Compose fields do not answer findFocus, so look through the window
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node.isFocused && node.isEditable) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
         return null
     }
 
     private fun injectUnicodeText(text: String) {
         val node = findFocusedEditable()
         if (node != null) {
-            val current = if (node.isShowingHintText) "" else (node.text?.toString() ?: "")
+            val current = shownText(node)
             val selStart = node.textSelectionStart.takeIf { it in 0..current.length } ?: current.length
             val selEnd = node.textSelectionEnd.takeIf { it in 0..current.length } ?: current.length
             val lo = minOf(selStart, selEnd)
             val hi = maxOf(selStart, selEnd)
             val updated = current.substring(0, lo) + text + current.substring(hi)
 
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
-            }
-            if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                val cursor = lo + text.length
-                val selArgs = Bundle().apply {
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
-                }
-                node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
-                return
-            }
+            if (replaceText(node, updated, lo + text.length)) return
         }
 
         // Clipboard + ACTION_PASTE fallback for custom editors (e.g. WebViews / canvas inputs)
@@ -185,10 +243,79 @@ class RemoteControlService : AccessibilityService() {
         }
     }
 
-    private fun handleBackspaceKey() {
+    private fun shownText(node: AccessibilityNodeInfo): String =
+        if (node.isShowingHintText) "" else node.text?.toString() ?: ""
+
+    private fun await(node: AccessibilityNodeInfo, done: () -> Boolean) {
+        for (i in 1..5) {
+            node.refresh()
+            if (done()) return
+            Thread.sleep(20)
+        }
+    }
+
+    /**
+     * Compose fields report their old text, and refuse a position in the new one, until they have drawn it. So this
+     * waits up to 100 ms, or the next key would work on old text. A field that changes the text itself waits in vain.
+     */
+    private fun replaceText(node: AccessibilityNodeInfo, text: String, cursor: Int): Boolean {
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        await(node) { node.isPassword || shownText(node) == text }
+        select(node, cursor, cursor)
+        return true
+    }
+
+    private fun select(node: AccessibilityNodeInfo, start: Int, end: Int) {
+        val args = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
+        }
+        repeat(5) {
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
+            node.refresh()
+            if (node.textSelectionStart == start && node.textSelectionEnd == end) return
+            Thread.sleep(20)
+        }
+    }
+
+    private fun moveCursor(key: String, extend: Boolean, byWord: Boolean) {
         val node = findFocusedEditable() ?: return
-        if (node.isShowingHintText) return
-        val current = node.text?.toString() ?: return
+        val back = key == "left" || key == "up"
+        val unit = when {
+            key == "up" || key == "down" -> AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE
+            byWord -> AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD
+            else -> AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER
+        }
+        val start = node.textSelectionStart
+        val end = node.textSelectionEnd
+        node.performAction(
+            if (back) AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY
+            else AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY,
+            Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT, unit)
+                putBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN, extend)
+            },
+        )
+        await(node) { node.textSelectionStart != start || node.textSelectionEnd != end }
+    }
+
+    /** Android 10+ hides the clipboard from background apps, so the text comes from the field itself. */
+    private fun copySelection(action: Int) {
+        val node = findFocusedEditable() ?: return
+        if (node.isPassword) return
+        val text = shownText(node)
+        val a = node.textSelectionStart.coerceIn(0, text.length)
+        val b = node.textSelectionEnd.coerceIn(0, text.length)
+        if (a == b) return
+        if (node.performAction(action)) onCopied?.invoke(text.substring(minOf(a, b), maxOf(a, b)))
+    }
+
+    private fun deleteNextToCursor(forward: Boolean) {
+        val node = findFocusedEditable() ?: return
+        val current = shownText(node)
         if (current.isEmpty()) return
 
         val selStart = node.textSelectionStart.takeIf { it in 0..current.length } ?: current.length
@@ -197,23 +324,17 @@ class RemoteControlService : AccessibilityService() {
         val hi = maxOf(selStart, selEnd)
         val (updated, nextCursor) = if (lo != hi) {
             (current.substring(0, lo) + current.substring(hi)) to lo
-        } else if (lo > 0) {
+        } else if (forward && lo < current.length) {
+            val next = Character.offsetByCodePoints(current, lo, 1)
+            (current.substring(0, lo) + current.substring(next)) to lo
+        } else if (!forward && lo > 0) {
             val prev = Character.offsetByCodePoints(current, lo, -1)
             (current.substring(0, prev) + current.substring(lo)) to prev
         } else {
             return
         }
 
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
-        }
-        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-            val selArgs = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, nextCursor)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, nextCursor)
-            }
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
-        }
+        replaceText(node, updated, nextCursor)
     }
 
     private fun handleEnterKey() {
@@ -229,5 +350,9 @@ class RemoteControlService : AccessibilityService() {
     companion object {
         private val _instance = MutableStateFlow<RemoteControlService?>(null)
         val instance: StateFlow<RemoteControlService?> = _instance.asStateFlow()
+
+        /** Gets the text that a remote "copy" or "cut" took, to pass it on to the partner. */
+        @Volatile
+        var onCopied: ((String) -> Unit)? = null
     }
 }
