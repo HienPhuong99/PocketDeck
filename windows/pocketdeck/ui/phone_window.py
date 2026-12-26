@@ -11,7 +11,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Coroutine
+from typing import Any, Callable, Coroutine
 
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
@@ -46,7 +46,7 @@ from ..media.audio import AudioPlayer, MultiCodecAudioReceiver
 from ..media.record import Recorder
 from ..media.video import VideoDecoder, save_frame_png
 from ..protocol.file_transfer import LocalFileSystem, TransferProgress
-from ..protocol.framing import AUDIO_CODEC_PCM16, VIDEO_KIND_CONFIG
+from ..protocol.framing import AUDIO_CODEC_PCM16, VIDEO_KIND_CONFIG, AuthenticationError
 from ..protocol.session import DeckLinkHostServer, DeckLinkSession, PeerInfo, SessionCallbacks, connect_decklink
 from .connect_panel import ConnectDialog
 from .file_window import FileTransferWindow
@@ -55,6 +55,8 @@ from .setup_wizard import SetupWizardDialog
 from .theme import APP_QSS, format_bytes, make_app_icon
 
 log = logging.getLogger(__name__)
+
+RECONNECT_DELAYS = (1, 2, 3, 5, 8, 12, 15, 15, 15, 15, 30, 30)  # seconds; about two and a half minutes
 
 SHADOW = 18
 TOP_BAR_H = 38
@@ -193,6 +195,8 @@ class AsyncBackend:
         self.adb_fs: AdbFileSystem | None = None
         self.adb_xfer: AdbTransferEngine | None = None
         self._ignore_clip_echo: str = ""
+        self._redial: Callable[[], Coroutine[Any, Any, bool]] | None = None  # how to reach the last phone again
+        self._redial_task: asyncio.Task[None] | None = None
 
         self._thread = threading.Thread(target=self._run_loop, name="pocketdeck-async-loop", daemon=True)
         self._thread.start()
@@ -288,6 +292,8 @@ class AsyncBackend:
                     self.decoder.reset()
                     self.audio_player.flush()
                     self.bridge.disconnected.emit(reason)
+                    if reason != "peer_closed":
+                        self._start_redial()
 
         cbs = SessionCallbacks(
             on_video=_on_video,
@@ -299,8 +305,21 @@ class AsyncBackend:
         )
         return cbs
 
+    def _start_redial(self) -> None:
+        if self._redial is not None and self.loop.is_running():
+            self._redial_task = self.loop.create_task(self._redial_loop(self._redial))
+
+    async def _redial_loop(self, redial: Callable[[], Coroutine[Any, Any, bool]]) -> None:
+        for n, delay in enumerate(RECONNECT_DELAYS, 1):
+            self.bridge.hint.emit(f"Mất kết nối, đang nối lại ({n}/{len(RECONNECT_DELAYS)})...")
+            await asyncio.sleep(delay)
+            if self.active_mode or await redial():
+                return
+        self.bridge.hint.emit("Không nối lại được. Bấm Ctrl+K để kết nối.")
+
     def _on_inbound_session(self, session: DeckLinkSession) -> None:
         if self.decklink_session is None and self.scrcpy_session is None:
+            self._redial = None
             self.decklink_session = session
             self.active_mode = "decklink"
             self.active_label = session.peer.device_name or session.peer.device_id
@@ -314,6 +333,9 @@ class AsyncBackend:
             self.bridge.hint.emit(f"Đã kết nối từ {self.active_label}")
 
     async def disconnect_active(self) -> None:
+        self._redial = None
+        if self._redial_task is not None and self._redial_task is not asyncio.current_task():
+            self._redial_task.cancel()
         sess, self.decklink_session = self.decklink_session, None
         scrcpy, self.scrcpy_session = self.scrcpy_session, None
         self.adb_serial = ""
@@ -322,6 +344,10 @@ class AsyncBackend:
         self.active_mode = ""
         self.active_label = ""
         if sess is not None:
+            try:
+                await asyncio.wait_for(sess.send_control("bye"), timeout=0.5)
+            except Exception:
+                pass  # already gone
             await sess.close("user_disconnect")
         if scrcpy is not None:
             await scrcpy.close("user_disconnect")
@@ -330,7 +356,8 @@ class AsyncBackend:
         if sess is not None or scrcpy is not None:
             self.bridge.disconnected.emit("user_disconnect")
 
-    async def connect_decklink_async(self, target: str, password: str, open_files: bool = False) -> None:
+    async def connect_decklink_async(self, target: str, password: str, open_files: bool = False) -> bool:
+        """False when trying again with the same password may still work."""
         await self.disconnect_active()
         self.bridge.hint.emit(f"Đang tìm & xác thực {target}...")
         try:
@@ -364,9 +391,28 @@ class AsyncBackend:
                 sess.peer.screen_height,
                 open_files,
             )
+            self._redial = functools.partial(self.connect_decklink_async, target, password)
+            return True
+        except AuthenticationError as exc:  # asking again with the same password would only lock us out
+            self.bridge.hint.emit(f"Không kết nối được: {exc}")
+            self.bridge.disconnected.emit(str(exc))
+            return True
         except Exception as exc:
             self.bridge.hint.emit(f"Không kết nối được: {exc}")
             self.bridge.disconnected.emit(str(exc))
+            return False
+
+    async def _redial_adb(self, serial: str) -> bool:
+        if ":" in serial:
+            try:
+                await asyncio.to_thread(self.adb.connect_wireless, serial)
+            except Exception:
+                return False
+        devices = await asyncio.to_thread(self.adb.list_devices)
+        if not any(d.serial == serial and d.state == "device" for d in devices):
+            return False
+        await self.connect_adb_async(serial)
+        return True
 
     async def connect_adb_async(self, serial: str, open_files: bool = False) -> None:
         await self.disconnect_active()
@@ -396,6 +442,7 @@ class AsyncBackend:
                 await scrcpy.start()
                 self.scrcpy_session = scrcpy
                 self.active_label = scrcpy.device_name
+                self._redial = functools.partial(self._redial_adb, serial)
                 self.bridge.connected.emit(
                     "adb",
                     self.active_label,
@@ -421,6 +468,7 @@ class AsyncBackend:
             self.decoder.reset()
             self.audio_player.flush()
             self.bridge.disconnected.emit(reason)
+            self._start_redial()
 
     # ------------------------------------------------------------------ Input Dispatch
     def send_touch(self, action: str, nx: float, ny: float, src_w: int, src_h: int, finger: int | None = None) -> None:

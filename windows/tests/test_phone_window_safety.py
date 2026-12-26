@@ -27,6 +27,7 @@ from pocketdeck.protocol.file_transfer import DirListing, FsEntry, LocalFileSyst
 from pocketdeck.protocol.session import connect_decklink  # noqa: E402
 from pocketdeck.ui import PhoneWindow, phone_window  # noqa: E402
 from pocketdeck.ui.file_window import _FsPaneWidget  # noqa: E402
+from tools.fake_android import FakeAndroidDevice  # noqa: E402
 
 GIT_SH = Path(r"C:\Program Files\Git\usr\bin\sh.exe")
 SH = str(GIT_SH) if GIT_SH.is_file() else (shutil.which("sh") if os.name != "nt" else None)
@@ -312,3 +313,31 @@ def test_ctrl_drag_is_two_fingers_about_the_centre(win) -> None:
         ("touch_move", 0.5, 0.2, 0), ("touch_move", 0.5, 0.8, 1),
         ("touch_up", 0.5, 0.2, 0), ("touch_up", 0.5, 0.8, 1),
     ]
+
+
+def test_dropped_phone_is_called_back_but_not_after_it_hangs_up(win, monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(phone_window, "RECONNECT_DELAYS", (0.1, 0.1, 0.1, 0.3, 0.3, 0.3))
+    backend = win.backend
+
+    def on_loop(coro):
+        return backend.submit(coro).result(timeout=10)
+
+    def phone(port: int = 0) -> FakeAndroidDevice:
+        return FakeAndroidDevice(password="654321", port=port, width=180, height=390, storage_dir=tmp_path / "phone")
+
+    first = phone()
+    port = on_loop(first.start())
+    on_loop(backend.connect_decklink_async(f"127.0.0.1:{port}", "654321"))
+    assert backend.active_mode == "decklink"
+    on_loop(first.stop())
+    assert _pump_until(lambda: backend.active_mode == "")
+
+    second = phone(port)
+    on_loop(second.start())
+    assert _pump_until(lambda: backend.active_mode == "decklink"), "did not reconnect"
+
+    session = next(iter(second.server.sessions))
+    on_loop(session.send_control("bye"))
+    assert _pump_until(lambda: backend.active_mode == "")
+    assert not _pump_until(lambda: backend.active_mode == "decklink", timeout=1.5), "called back after a hang-up"
+    on_loop(second.stop())

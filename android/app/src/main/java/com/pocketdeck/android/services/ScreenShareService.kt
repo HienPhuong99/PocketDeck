@@ -23,6 +23,9 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.Display
 import androidx.core.app.NotificationCompat
 import com.pocketdeck.android.protocol.DeckLinkFraming
 import com.pocketdeck.android.protocol.DeckLinkHostServer
@@ -33,8 +36,19 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
+
+/** The whole screen in pixels as it is turned now; `displayMetrics` leaves out the navigation bar and cutout. */
+internal fun realScreenSize(context: Context): Pair<Int, Int> {
+    val dm = DisplayMetrics()
+    val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    @Suppress("DEPRECATION")
+    displays.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(dm)
+    return dm.widthPixels.coerceAtLeast(1) to dm.heightPixels.coerceAtLeast(1)
+}
 
 /**
  * Foreground `MediaProjection` service capturing Android screen -> Hardware H.264 (`MediaCodec`)
@@ -46,8 +60,24 @@ class ScreenShareService : Service() {
     private val running = AtomicBoolean(false)
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
+    @Volatile
     private var videoEncoder: MediaCodec? = null
     private var videoThread: Thread? = null
+    private var quality = Quality(1280, 4_000_000, 60)
+    @Volatile
+    private var capturedSize = 0 to 0
+
+    private data class Quality(val maxDim: Int, val bitrateBps: Int, val fps: Int)
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY && realScreenSize(this@ScreenShareService) != capturedSize) {
+                scope.launch { followRotation() } // waits for the encoder thread, so not on the main one
+            }
+        }
+    }
     private var audioThread: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -122,6 +152,7 @@ class ScreenShareService : Service() {
         }
     }
 
+    @Synchronized
     private fun startCapture(
         resultCode: Int,
         resultData: Intent,
@@ -144,52 +175,12 @@ class ScreenShareService : Service() {
         )
         projection = mp
 
-        val dm = resources.displayMetrics
-        val rawW = dm.widthPixels.coerceAtLeast(360)
-        val rawH = dm.heightPixels.coerceAtLeast(640)
-        val density = dm.densityDpi
-
-        val longest = maxOf(rawW, rawH)
-        val scale = if (longest > maxDim) maxDim.toFloat() / longest.toFloat() else 1.0f
-        // Align to multiples of 16 for hardware H.264 encoder compatibility
-        val encW = (((rawW * scale).toInt() / 16) * 16).coerceAtLeast(320)
-        val encH = (((rawH * scale).toInt() / 16) * 16).coerceAtLeast(320)
-
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L) // repeat every 100ms when static
-        }
-
-        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val inputSurface = encoder.createInputSurface()
-        encoder.start()
-        videoEncoder = encoder
-
-        virtualDisplay = mp.createVirtualDisplay(
-            "PocketDeckScreen",
-            encW,
-            encH,
-            density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            inputSurface,
-            null,
-            null,
-        )
-
+        quality = Quality(maxDim, bitrateBps, fps)
         running.set(true)
+        startEncoder(mp)
         activeInstance = this
         _isSharing.value = true
-
-        videoThread = Thread({
-            drainVideoLoop(encoder, encW, encH)
-        }, "PocketDeck-ScreenH264").apply {
-            isDaemon = true
-            start()
-        }
+        (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, null)
 
         if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             audioThread = Thread({
@@ -198,6 +189,88 @@ class ScreenShareService : Service() {
                 isDaemon = true
                 start()
             }
+        }
+    }
+
+    /** Encodes the screen in its current shape. The virtual display is kept: Android 14 allows only one per consent. */
+    private fun startEncoder(mp: MediaProjection) {
+        val (rawW, rawH) = realScreenSize(this).also { capturedSize = it }
+        val scale = (quality.maxDim.toFloat() / maxOf(rawW, rawH)).coerceAtMost(1f)
+
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val caps = encoder.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities
+        // The nearest size the encoder takes: a different shape adds black bars, and taps then land beside the target
+        fun fit(px: Int, align: Int) = ((px * scale / align).roundToInt() * align).coerceAtLeast(align)
+        val encW = fit(rawW, caps.widthAlignment.coerceAtLeast(2))
+        val encH = fit(rawH, caps.heightAlignment.coerceAtLeast(2))
+
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, quality.bitrateBps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, quality.fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L) // repeat every 100ms when static
+        }
+        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        val inputSurface = encoder.createInputSurface()
+        encoder.start()
+        videoEncoder = encoder
+
+        val density = resources.displayMetrics.densityDpi
+        val display = virtualDisplay
+        if (display == null) {
+            virtualDisplay = mp.createVirtualDisplay(
+                "PocketDeckScreen",
+                encW,
+                encH,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                inputSurface,
+                null,
+                null,
+            )
+        } else {
+            display.resize(encW, encH, density)
+            display.surface = inputSurface
+        }
+
+        videoThread = Thread({
+            try {
+                drainVideoLoop(encoder, encW, encH)
+            } catch (_: InterruptedException) {
+                // stopEncoder() ends the thread while it waits for the network
+            } catch (_: IllegalStateException) {
+                // the encoder was released meanwhile
+            }
+        }, "PocketDeck-ScreenH264").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun stopEncoder() {
+        val encoder = videoEncoder
+        videoEncoder = null
+        videoThread?.interrupt()
+        runCatching { videoThread?.join(500) }
+        videoThread = null
+        runCatching { encoder?.stop() }
+        runCatching { encoder?.release() }
+        cachedCodecConfig = null
+    }
+
+    @Synchronized
+    private fun followRotation() {
+        val mp = projection ?: return
+        if (!running.get() || realScreenSize(this) == capturedSize) return
+        virtualDisplay?.surface = null
+        stopEncoder()
+        try {
+            startEncoder(mp)
+        } catch (e: Exception) {
+            Log.e("PocketDeck", "Cannot encode the turned screen", e)
+            stopCapture()
+            stopSelf()
         }
     }
 
@@ -221,7 +294,7 @@ class ScreenShareService : Service() {
         lastWidth = width
         lastHeight = height
         val info = MediaCodec.BufferInfo()
-        while (running.get() && !Thread.currentThread().isInterrupted) {
+        while (running.get() && videoEncoder === encoder && !Thread.currentThread().isInterrupted) {
             val outIdx = try {
                 encoder.dequeueOutputBuffer(info, 25_000)
             } catch (_: Exception) {
@@ -302,28 +375,23 @@ class ScreenShareService : Service() {
         }
     }
 
+    @Synchronized
     private fun stopCapture() {
         running.set(false)
+        (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
         _isSharing.value = false
         if (activeInstance === this) activeInstance = null
 
-        videoThread?.interrupt()
+        stopEncoder()
         audioThread?.interrupt()
-        runCatching { videoThread?.join(500) }
         runCatching { audioThread?.join(500) }
-        videoThread = null
         audioThread = null
 
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
 
-        runCatching { videoEncoder?.stop() }
-        runCatching { videoEncoder?.release() }
-        videoEncoder = null
-
         runCatching { projection?.stop() }
         projection = null
-        cachedCodecConfig = null
     }
 
     companion object {
