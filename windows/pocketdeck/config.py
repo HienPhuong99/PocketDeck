@@ -83,6 +83,7 @@ class Settings:
         "bitrate_mbps": 8,
         "audio": True,
         "show_phone_notifications": False,
+        "allow_pc_control": False,
         "always_on_top": False,
         "opacity": 1.0,
         "keep_awake": True,

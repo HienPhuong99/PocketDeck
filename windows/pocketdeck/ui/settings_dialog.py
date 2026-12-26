@@ -112,6 +112,10 @@ class SettingsDialog(QDialog):
         self.notif_chk.setChecked(bool(settings.get("show_phone_notifications", False)))
         stream_form.addRow("", self.notif_chk)
 
+        self.pc_ctrl_chk = QCheckBox(t("Cho phép điện thoại xem & điều khiển PC này (mặc định tắt, luôn hỏi trước)"))
+        self.pc_ctrl_chk.setChecked(bool(settings.get("allow_pc_control", False)))
+        stream_form.addRow("", self.pc_ctrl_chk)
+
         self.nav_chk = QCheckBox(t("Hiện thanh nút điều hướng Android (◁ Quay lại  ○ Home  □ Đa nhiệm)"))
         self.nav_chk.setChecked(bool(settings.get("show_nav_bar", True)))
         stream_form.addRow("", self.nav_chk)
@@ -167,6 +171,7 @@ class SettingsDialog(QDialog):
         self.settings["bitrate_mbps"] = int(self.bitrate_spin.value())
         self.settings["audio"] = self.audio_chk.isChecked()
         self.settings["show_phone_notifications"] = self.notif_chk.isChecked()
+        self.settings["allow_pc_control"] = self.pc_ctrl_chk.isChecked()
         self.settings["show_nav_bar"] = self.nav_chk.isChecked()
         self.settings["keep_awake"] = self.awake_chk.isChecked()
         self.settings.save()

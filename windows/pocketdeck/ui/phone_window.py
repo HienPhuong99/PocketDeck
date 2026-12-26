@@ -50,11 +50,13 @@ from ..media.video import VideoDecoder, save_frame_png
 from ..protocol.file_transfer import LocalFileSystem, TransferProgress
 from ..protocol.framing import AUDIO_CODEC_PCM16, VIDEO_KIND_CONFIG, AuthenticationError
 from ..protocol.session import DeckLinkHostServer, DeckLinkSession, PeerInfo, SessionCallbacks, connect_decklink
+from ..remote_pc import PcRemoteController
 from .app_launcher import AppLauncherDialog
 from .connect_panel import ConnectDialog
 from .extra_display import ExtraDisplayWindow, VirtualDisplayDialog
 from .file_window import FileTransferWindow
 from .notifications import PhoneNotificationCenter
+from .pc_control_banner import PcControlBanner, ask_pc_control_consent
 from .photos_window import PhotosDialog
 from .settings_dialog import SettingsDialog
 from .setup_wizard import SetupWizardDialog
@@ -147,6 +149,8 @@ class _FrameBridge(QObject):
     chat_received = Signal(str, str)
     clipboard_received = Signal(str)
     notification_received = Signal(object)
+    pc_control_requested = Signal(object)
+    pc_control_stopped = Signal()
     _notify_frame = Signal()
 
     def __init__(self) -> None:
@@ -198,6 +202,7 @@ class AsyncBackend:
         self.active_label: str = ""
         self.decklink_session: DeckLinkSession | None = None
         self.scrcpy_session: ScrcpySession | None = None
+        self.pc_remote = PcRemoteController()
         self.adb_serial: str = ""
         self.adb_fs: AdbFileSystem | None = None
         self.adb_xfer: AdbTransferEngine | None = None
@@ -234,6 +239,7 @@ class AsyncBackend:
             host="127.0.0.1" if self.settings.local_mode else "0.0.0.0",
             port=int(self.settings["port"]),
             platform="windows",
+            screen_size_provider=self.pc_remote.primary_screen_size,
             session_factory=self._make_session_callbacks,
             on_session_started=self._on_inbound_session,
             download_dir=str(self.settings["download_dir"]),
@@ -288,6 +294,13 @@ class AsyncBackend:
             if isinstance(msg, dict) and _is_shown():
                 self.bridge.notification_received.emit(msg)
 
+        def _on_control(msg: dict[str, Any]) -> None:
+            if not bool(self.settings.get("allow_pc_control", False)):
+                return
+            sess = self.pc_remote.active_session
+            if sess is not None and sess.callbacks is cbs:
+                self.pc_remote.handle_control(sess, msg)
+
         def _on_prog(prog: TransferProgress) -> None:
             self.bridge.transfer_progress.emit(prog)
             if prog.status == "completed":
@@ -295,6 +308,9 @@ class AsyncBackend:
                 self.bridge.hint.emit(f"✓ {arrow}: {prog.filename} ({format_bytes(prog.total_bytes)})")
 
         def _on_disc(reason: str) -> None:
+            if self.pc_remote.active_session is not None and self.pc_remote.active_session.callbacks is cbs:
+                self.pc_remote.stop(send_bye=False)
+                self.bridge.pc_control_stopped.emit()
             if self.decklink_session is not None and self.decklink_session.is_closed:
                 self.decklink_session = None
                 if self.active_mode == "decklink":
@@ -309,6 +325,7 @@ class AsyncBackend:
         cbs = SessionCallbacks(
             on_video=_on_video,
             on_audio=_on_audio,
+            on_control=_on_control,
             on_chat=_on_chat,
             on_clipboard=_on_clip,
             on_notification=_on_notif,
@@ -343,6 +360,8 @@ class AsyncBackend:
                 False,
             )
             self.bridge.hint.emit(f"Đã kết nối từ {self.active_label}")
+            if bool(self.settings.get("allow_pc_control", False)):
+                self.bridge.pc_control_requested.emit(session)
 
     async def disconnect_active(self) -> None:
         self._redial = None
@@ -631,6 +650,8 @@ class PhoneWindow(QWidget):
         self.tray: QSystemTrayIcon | None = None
         self.notifications = PhoneNotificationCenter()
         self._extra_windows: list[ExtraDisplayWindow] = []
+        self._pc_banner: PcControlBanner | None = None
+        self._pc_consent_fn: Callable[[QWidget | None, str, str, str], bool] = ask_pc_control_consent
 
         # Signals
         self.bridge.frame_ready.connect(self._on_video_frame)
@@ -641,6 +662,8 @@ class PhoneWindow(QWidget):
         self.bridge.chat_received.connect(self._on_chat_received)
         self.bridge.clipboard_received.connect(self._on_remote_clipboard)
         self.bridge.notification_received.connect(self._on_phone_notification)
+        self.bridge.pc_control_requested.connect(self._on_pc_control_requested)
+        self.bridge.pc_control_stopped.connect(self._close_pc_banner)
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
@@ -1060,6 +1083,8 @@ class PhoneWindow(QWidget):
         self.update()
 
     def _on_session_disconnected(self, _reason: str) -> None:
+        self._close_pc_banner()
+        self.backend.pc_remote.stop(send_bye=False)
         self._qimage = None
         self._frame_buf = None
         self.aspect = DEFAULT_ASPECT
@@ -1094,6 +1119,55 @@ class PhoneWindow(QWidget):
             enabled=bool(self.settings.get("show_phone_notifications", False)),
             tray=self.tray,
             hint_cb=self.show_hint,
+        )
+
+    def _on_pc_control_requested(self, session: DeckLinkSession) -> None:
+        if not bool(self.settings.get("allow_pc_control", False)) or session.is_closed:
+            return
+        allowed = self._pc_consent_fn(
+            self,
+            session.peer.device_name,
+            session.peer.device_id,
+            session.peer.remote_ip,
+        )
+        if not allowed or session.is_closed or not bool(self.settings.get("allow_pc_control", False)):
+            self.show_hint(t("Đã từ chối yêu cầu điều khiển PC"))
+            return
+        self._close_pc_banner()
+        self.backend.pc_remote.approve_and_start(
+            session=session,
+            loop=self.backend.loop,
+            max_height=int(self.settings.get("height", 1080)),
+            fps=min(30, int(self.settings.get("fps", 20))),
+            bitrate_bps=int(self.settings.get("bitrate_mbps", 4)) * 1_000_000,
+        )
+        banner = PcControlBanner(
+            peer_name=session.peer.device_name or session.peer.remote_ip,
+            on_stop=self.stop_pc_remote_control,
+        )
+        self._pc_banner = banner
+        banner.show()
+
+    def _close_pc_banner(self) -> None:
+        banner, self._pc_banner = self._pc_banner, None
+        if banner is not None:
+            banner._notified = True
+            banner.close()
+
+    def stop_pc_remote_control(self) -> None:
+        self._close_pc_banner()
+        self.backend.pc_remote.stop(send_bye=True, loop=self.backend.loop)
+        self.show_hint(t("Đã ngắt điều khiển PC từ xa"))
+
+    def _toggle_allow_pc_control(self, checked: bool) -> None:
+        self.settings["allow_pc_control"] = bool(checked)
+        self.settings.save()
+        if not checked:
+            self.stop_pc_remote_control()
+        self.show_hint(
+            t("Đã bật cho phép điều khiển PC (luôn hỏi trước mỗi kết nối)")
+            if checked
+            else t("Đã tắt cho phép điều khiển PC")
         )
 
     def _on_periodic_tick(self) -> None:
@@ -1742,6 +1816,12 @@ class PhoneWindow(QWidget):
         act_notif.triggered.connect(self._toggle_phone_notifications)
         menu.addAction(act_notif)
 
+        act_pc = QAction(t("🖥️ Cho phép điện thoại điều khiển PC này"), menu)
+        act_pc.setCheckable(True)
+        act_pc.setChecked(bool(self.settings.get("allow_pc_control", False)))
+        act_pc.triggered.connect(self._toggle_allow_pc_control)
+        menu.addAction(act_pc)
+
         op_menu = menu.addMenu(t("🌗 Độ trong suốt cửa sổ"))
         for pct in (100, 90, 75, 50):
             val = pct / 100.0
@@ -1796,6 +1876,8 @@ class PhoneWindow(QWidget):
 
     def _quit_app(self) -> None:
         self._quitting = True
+        self._close_pc_banner()
+        self.backend.pc_remote.stop(send_bye=False)
         for extra in list(self._extra_windows):
             extra.close()
         self._extra_windows.clear()
