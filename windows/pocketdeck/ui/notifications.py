@@ -74,5 +74,5 @@ class PhoneNotificationCenter:
             except Exception:
                 pass
         if hint_cb is not None:
-            hint_cb(f"🔔 {header}: {body[:48]}")
+            hint_cb(f"{header}: {body[:48]}")
         return True

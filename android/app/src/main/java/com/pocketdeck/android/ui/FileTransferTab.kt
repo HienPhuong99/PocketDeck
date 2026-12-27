@@ -149,20 +149,20 @@ fun FileTransferTab() {
                     FilterChip(
                         selected = subTab in 0..1,
                         onClick = { subTab = 0 },
-                        label = { Text("📁 Cửa sổ Đôi (Máy này ↔ Đối tác)") },
+                        label = { Text("Cả hai máy") },
                     )
                 } else {
                     FilterChip(
                         selected = subTab == 0,
                         onClick = { subTab = 0 },
-                        label = { Text("📁 Máy này") },
+                        label = { Text("Máy này") },
                     )
                     FilterChip(
                         selected = subTab == 1,
                         onClick = { subTab = 1 },
                         label = {
                             Text(
-                                if (conn.connected) "💻 ${conn.peerName.take(14)}" else "💻 Đối tác"
+                                if (conn.connected) conn.peerName.take(14) else "Máy kia"
                             )
                         },
                     )
@@ -173,7 +173,7 @@ fun FileTransferTab() {
                     onClick = { subTab = 2 },
                     label = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("💬 Chat")
+                            Text("Trò chuyện")
                             if (unreadChat > 0) {
                                 Spacer(Modifier.width(4.dp))
                                 Badge { Text("$unreadChat") }
@@ -186,15 +186,15 @@ fun FileTransferTab() {
                     selected = subTab == 3,
                     onClick = { subTab = 3 },
                     label = {
-                        Text(if (webPortal.running) "🌐 Web QR (Đang bật)" else "🌐 Web QR")
+                        Text(if (webPortal.running) "Trình duyệt (đang bật)" else "Trình duyệt")
                     },
                 )
             }
 
             if (needsAllFilesPerm && subTab in 0..1) {
                 Surface(
-                    color = Color(0xFF78350F).copy(alpha = 0.35f),
-                    border = BorderStroke(1.dp, AmberWarn.copy(alpha = 0.5f)),
+                    color = CardWhite,
+                    border = BorderStroke(1.dp, Clay),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -212,9 +212,9 @@ fun FileTransferTab() {
                         },
                 ) {
                     Text(
-                        text = "Cấp quyền Quản lý tất cả tệp để duyệt toàn bộ Bộ nhớ trong (bấm vào đây).",
+                        text = "Bấm để cấp quyền xem mọi tệp trên máy này.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFDE68A),
+                        color = Ink,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
@@ -231,7 +231,7 @@ fun FileTransferTab() {
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             FileBrowserPane(
-                                title = "MÁY NÀY (ANDROID)",
+                                title = "Máy này",
                                 provider = PocketDeckEngine.localFs,
                                 isRemote = false,
                                 partnerConnected = conn.connected,
@@ -248,7 +248,7 @@ fun FileTransferTab() {
 
                             val remoteFs = PocketDeckEngine.activeSession?.files?.remoteFs()
                             FileBrowserPane(
-                                title = if (conn.connected) "ĐỐI TÁC (${conn.peerName})" else "ĐỐI TÁC (CHƯA KẾT NỐI)",
+                                title = if (conn.connected) conn.peerName else "Máy kia, chưa kết nối",
                                 provider = remoteFs,
                                 isRemote = true,
                                 partnerConnected = conn.connected,
@@ -264,7 +264,7 @@ fun FileTransferTab() {
                     }
                     subTab == 0 -> {
                         FileBrowserPane(
-                            title = "MÁY NÀY (ANDROID)",
+                            title = "Máy này",
                             provider = PocketDeckEngine.localFs,
                             isRemote = false,
                             partnerConnected = conn.connected,
@@ -282,7 +282,7 @@ fun FileTransferTab() {
                     else -> {
                         val remoteFs = PocketDeckEngine.activeSession?.files?.remoteFs()
                         FileBrowserPane(
-                            title = if (conn.connected) "ĐỐI TÁC (${conn.peerName})" else "ĐỐI TÁC (CHƯA KẾT NỐI)",
+                            title = if (conn.connected) conn.peerName else "Máy kia, chưa kết nối",
                             provider = remoteFs,
                             isRemote = true,
                             partnerConnected = conn.connected,
@@ -354,8 +354,8 @@ private fun FileBrowserPane(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        border = BorderStroke(1.dp, SlateBorder),
+        colors = CardDefaults.cardColors(containerColor = CardWhite),
+        border = BorderStroke(1.dp, Line),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier,
     ) {
@@ -364,14 +364,13 @@ private fun FileBrowserPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SlateCardElevated)
+                    .background(CardWhite)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AccentSky,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -404,7 +403,7 @@ private fun FileBrowserPane(
                     Text(
                         text = "Hãy kết nối tới máy tính Windows hoặc Android đối tác ở tab [Kết nối] để duyệt và truyền file 2 chiều.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = InkSoft,
                     )
                 }
                 return@Column
@@ -434,7 +433,7 @@ private fun FileBrowserPane(
                 Text(
                     text = "${dir.path}  •  Trống ${formatBytes(dir.freeBytes)}",
                     style = TabularTextStyle.copy(fontSize = 11.sp),
-                    color = TextSecondary,
+                    color = InkSoft,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
@@ -445,12 +444,12 @@ private fun FileBrowserPane(
                 Text(
                     text = errorMsg,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFFCA5A5),
+                    color = Clay,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
 
-            HorizontalDivider(color = SlateBorder)
+            HorizontalDivider(color = Line)
 
             // File Entries List
             val entries = listing?.entries.orEmpty()
@@ -484,7 +483,7 @@ private fun FileBrowserPane(
                         Icon(
                             imageVector = if (entry.isDir) Icons.Rounded.Folder else Icons.Rounded.Description,
                             contentDescription = null,
-                            tint = if (entry.isDir) Color(0xFFFBBF24) else AccentSky,
+                            tint = if (entry.isDir) Clay else InkSoft,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -498,7 +497,7 @@ private fun FileBrowserPane(
                             Text(
                                 text = if (entry.isDir) "Thư mục" else formatBytes(entry.size),
                                 style = TabularTextStyle.copy(fontSize = 11.sp),
-                                color = TextSecondary,
+                                color = InkSoft,
                             )
                         }
                         Box {
@@ -515,8 +514,8 @@ private fun FileBrowserPane(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Xoá", color = Color(0xFFFCA5A5)) },
-                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFCA5A5)) },
+                                    text = { Text("Xoá", color = Clay) },
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Clay) },
                                     onClick = {
                                         menuOpen = false
                                         scope.launch {
@@ -535,11 +534,11 @@ private fun FileBrowserPane(
 
             // Bottom Action Bar when items selected
             if (selectedPaths.isNotEmpty()) {
-                HorizontalDivider(color = SlateBorder)
+                HorizontalDivider(color = Line)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(SlateCardElevated)
+                        .background(CardWhite)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -547,7 +546,7 @@ private fun FileBrowserPane(
                     Text(
                         text = "Đã chọn ${selectedPaths.size}",
                         style = TabularTextStyle.copy(fontSize = 12.sp),
-                        color = TextPrimary,
+                        color = Ink,
                     )
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { selectedPaths = emptySet() }) {
@@ -563,13 +562,13 @@ private fun FileBrowserPane(
                         shape = RoundedCornerShape(8.dp),
                     ) {
                         if (!isRemote) {
-                            Text("Gửi sang Đối tác", fontWeight = FontWeight.Bold)
+                            Text("Gửi sang máy kia", fontWeight = FontWeight.Bold)
                             Spacer(Modifier.width(4.dp))
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.size(16.dp))
                         } else {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Tải về Máy này", fontWeight = FontWeight.Bold)
+                            Text("Tải về máy này", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -642,8 +641,8 @@ private fun FileBrowserPane(
 @Composable
 private fun TransferQueuePanel(transfers: List<TransferProgress>) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = SlateCardElevated),
-        border = BorderStroke(1.dp, SlateBorder),
+        colors = CardDefaults.cardColors(containerColor = CardWhite),
+        border = BorderStroke(1.dp, Line),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -675,7 +674,7 @@ private fun TransferQueuePanel(transfers: List<TransferProgress>) {
                         Text(
                             text = statusLabel,
                             style = TabularTextStyle.copy(fontSize = 11.sp),
-                            color = if (t.status == "completed") EmeraldOk else TextSecondary,
+                            color = if (t.status == "completed") Clay else InkSoft,
                         )
                         if (t.status == "active" || t.status == "paused") {
                             if (t.direction == "send") {
@@ -701,8 +700,8 @@ private fun TransferQueuePanel(transfers: List<TransferProgress>) {
                     LinearProgressIndicator(
                         progress = { (t.percent / 100.0).toFloat().coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                        color = if (t.status == "completed") EmeraldOk else PrimaryBlue,
-                        trackColor = SlateBorder,
+                        color = Clay,
+                        trackColor = Line,
                     )
                 }
             }
@@ -717,17 +716,16 @@ private fun ChatPanel() {
     var draft by rememberSaveable { mutableStateOf("") }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        border = BorderStroke(1.dp, SlateBorder),
+        colors = CardDefaults.cardColors(containerColor = CardWhite),
+        border = BorderStroke(1.dp, Line),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = if (conn.connected) "CHAT TRỰC TIẾP VỚI ${conn.peerName.uppercase()}"
-                else "CHAT TRỰC TIẾP (CHƯA KẾT NỐI)",
-                style = MaterialTheme.typography.labelMedium,
-                color = AccentSky,
+                text = if (conn.connected) "Trò chuyện với ${conn.peerName}"
+                else "Trò chuyện, chưa kết nối",
+                style = MaterialTheme.typography.titleMedium,
             )
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -738,15 +736,15 @@ private fun ChatPanel() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = if (m.isLocal) Alignment.End else Alignment.Start,
                     ) {
-                        Text(m.sender, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text(m.sender, style = MaterialTheme.typography.bodySmall, color = InkSoft)
                         Surface(
-                            color = if (m.isLocal) PrimaryBlue else SlateCardElevated,
+                            color = if (m.isLocal) Clay else CardWhite,
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Text(
                                 text = m.text,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
+                                color = if (m.isLocal) CardWhite else Ink,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
@@ -758,7 +756,7 @@ private fun ChatPanel() {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    placeholder = { Text("Nhập tin nhắn Tiếng Việt...") },
+                    placeholder = { Text("Nhập tin nhắn") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -786,8 +784,8 @@ private fun WebQrPortalPanel() {
     val qrBmp = rememberQrBitmap(portal.url, 512)
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        border = BorderStroke(1.dp, SlateBorder),
+        colors = CardDefaults.cardColors(containerColor = CardWhite),
+        border = BorderStroke(1.dp, Line),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -805,11 +803,11 @@ private fun WebQrPortalPanel() {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Cổng Truyền File Web QR (iPhone / Trình duyệt)", style = MaterialTheme.typography.titleMedium)
+                    Text("Gửi file bằng trình duyệt", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Quét mã QR từ Camera iPhone hoặc mở trình duyệt bất kỳ cùng mạng Wi-Fi để gửi/tải file tốc độ cao.",
+                        text = "Quét mã QR bằng iPhone, hoặc mở địa chỉ này trên máy cùng Wi-Fi. Máy kia không cần cài app.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = InkSoft,
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -820,7 +818,7 @@ private fun WebQrPortalPanel() {
             }
 
             if (portal.running) {
-                HorizontalDivider(color = SlateBorder)
+                HorizontalDivider(color = Line)
                 if (qrBmp != null) {
                     Box(
                         modifier = Modifier
@@ -834,15 +832,15 @@ private fun WebQrPortalPanel() {
                 }
 
                 Text(
-                    text = "Mã PIN bảo vệ: ${portal.pin}",
+                    text = "Mã PIN: ${portal.pin}",
                     style = TabularTextStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                    color = Color(0xFFFDE047),
+                    color = Ink,
                 )
 
                 Surface(
-                    color = SlateCardElevated,
+                    color = CardWhite,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, SlateBorder),
+                    border = BorderStroke(1.dp, Line),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -852,7 +850,7 @@ private fun WebQrPortalPanel() {
                         Text(
                             text = portal.url,
                             style = TabularTextStyle.copy(fontSize = 13.sp),
-                            color = AccentSky,
+                            color = InkSoft,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
@@ -871,15 +869,15 @@ private fun WebQrPortalPanel() {
                 Text(
                     text = "Thư mục lưu: ${portal.sharedDirPath}  •  Đã nhận ${portal.uploadedCount} file",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = InkSoft,
                 )
             } else {
                 Spacer(Modifier.height(24.dp))
-                Icon(Icons.Rounded.QrCode, contentDescription = null, tint = SlateBorder, modifier = Modifier.size(72.dp))
+                Icon(Icons.Rounded.QrCode, contentDescription = null, tint = Line, modifier = Modifier.size(72.dp))
                 Text(
-                    text = "Gạt công tắc phía trên để mở cổng truyền file không cần cài app cho iPhone, iPad & MacBook.",
+                    text = "Bật công tắc ở trên để hiện mã QR.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = InkSoft,
                 )
             }
         }

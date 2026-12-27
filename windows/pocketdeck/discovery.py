@@ -1,6 +1,7 @@
 """LAN discovery and Partner ID resolution via mDNS (_pocketdeck._tcp.local.) + UDP broadcast."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import socket
@@ -48,7 +49,12 @@ def local_ipv4_addresses() -> list[str]:
                 addrs.add(ip)
     except OSError:
         pass
-    return sorted(addrs)
+    return sorted(addrs, key=lambda ip: (is_vpn_address(ip), ip))  # Wi-Fi first
+
+
+def is_vpn_address(ip: str) -> bool:
+    """100.64.0.0/10: the range private networks such as Tailscale hand out."""
+    return ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10")
 
 
 def _broadcast_targets() -> list[str]:

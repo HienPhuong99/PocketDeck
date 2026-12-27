@@ -75,6 +75,7 @@ class FakeAndroidDevice:
         self._seed_sample_files()
 
         self.received_controls: list[dict[str, Any]] = []
+        self.session: DeckLinkSession | None = None
         self.received_chats: list[dict[str, Any]] = []
         self.last_touch: tuple[int, int] | None = None
         self.last_text: str = "Sẵn sàng nhận điều khiển"
@@ -129,6 +130,10 @@ class FakeAndroidDevice:
                 self.last_touch = (int(msg.get("x") or 0), int(msg.get("y") or 0))
             elif act == "text":
                 self.last_text = str(msg.get("text") or "")
+            elif act == "read_screen" and self.session is not None:
+                items = [["button", "Gửi \"thư\"", 0.5, 0.25], ["password field", "", 0.5, 0.4]]
+                reply = self.session.send_control("screen_items", id=msg.get("id"), items=items)
+                asyncio.ensure_future(reply)
             elif act == "rotate":
                 self.landscape = not self.landscape
 
@@ -138,6 +143,7 @@ class FakeAndroidDevice:
         return SessionCallbacks(on_control=on_ctrl, on_chat=on_chat)
 
     def _on_session_started(self, session: DeckLinkSession) -> None:
+        self.session = session
         session.files.local_fs = _FakeAndroidFs(self.storage_dir)
         self._stream_tasks.append(asyncio.create_task(self._stream_media_to(session)))
 

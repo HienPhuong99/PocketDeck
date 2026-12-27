@@ -54,35 +54,35 @@ class SetupWizardDialog(QDialog):
         root.setSpacing(12)
 
         intro = QLabel(
-            "PocketDeck hỗ trợ 2 cách kết nối với điện thoại Android:\n"
-            "• Cách 1 (Khuyên dùng – giống UltraViewer): Cài PocketDeck.apk lên máy Android rồi nhập ID + Mật khẩu 6 số.\n"
-            "• Cách 2 (Không cần cài app): Bật Gỡ lỗi USB / Gỡ lỗi không dây (ADB) để chiếu màn hình & truyền file ngay."
+            "Có hai cách dùng với điện thoại Android:\n"
+            "1. Cài app PocketDeck lên điện thoại, rồi nhập ID và mật khẩu 6 số. Nên dùng cách này.\n"
+            "2. Không cài app: bật Gỡ lỗi USB trên điện thoại rồi cắm cáp."
         )
         intro.setWordWrap(True)
         intro.setObjectName("MutedLabel")
         root.addWidget(intro)
 
         # Status Steps Box
-        steps_box = QGroupBox("Kiểm tra tự động từng bước (cập nhật mỗi 3 giây)")
+        steps_box = QGroupBox("Kiểm tra tự động")
         steps_layout = QVBoxLayout(steps_box)
-        self.lbl_step1 = QLabel("⏳ Bước 1: Đang kiểm tra bộ công cụ Android (adb + scrcpy-server)...")
-        self.lbl_step2 = QLabel("⏳ Bước 2: Đang tìm điện thoại Android qua cáp USB hoặc Wi-Fi...")
-        self.lbl_step3 = QLabel("⏳ Bước 3: Kiểm tra gói cài đặt PocketDeck-android.apk đi kèm...")
+        self.lbl_step1 = QLabel("… Bước 1: Đang kiểm tra công cụ kết nối...")
+        self.lbl_step2 = QLabel("… Bước 2: Đang tìm điện thoại Android qua cáp USB hoặc Wi-Fi...")
+        self.lbl_step3 = QLabel("… Bước 3: Đang tìm file cài đặt cho điện thoại...")
         for lbl in (self.lbl_step1, self.lbl_step2, self.lbl_step3):
             lbl.setWordWrap(True)
             steps_layout.addWidget(lbl)
 
         action_row = QHBoxLayout()
-        self.btn_connect_now = QPushButton(t("Chiếu & Điều khiển ngay qua ADB"))
+        self.btn_connect_now = QPushButton(t("Chiếu và điều khiển"))
         self.btn_connect_now.setObjectName("PrimaryBtn")
         self.btn_connect_now.setEnabled(False)
         self.btn_connect_now.clicked.connect(self._connect_selected_adb)
 
-        self.btn_install_apk = QPushButton(t("Cài PocketDeck.apk sang điện thoại (1 chạm)"))
+        self.btn_install_apk = QPushButton(t("Cài app lên điện thoại này"))
         self.btn_install_apk.setEnabled(False)
         self.btn_install_apk.clicked.connect(self._install_apk_to_phone)
 
-        self.btn_switch_wifi = QPushButton(t("Chuyển USB sang Không dây (TCP 5555)"))
+        self.btn_switch_wifi = QPushButton(t("Dùng qua Wi-Fi, không cần cáp"))
         self.btn_switch_wifi.setEnabled(False)
         self.btn_switch_wifi.clicked.connect(self._enable_wifi_adb)
 
@@ -96,11 +96,11 @@ class SetupWizardDialog(QDialog):
         wifi_box = QGroupBox(t("Ghép đôi Gỡ lỗi Không dây (Android 11+ không cần cắm cáp)"))
         wifi_form = QFormLayout(wifi_box)
         self.pair_addr = QLineEdit()
-        self.pair_addr.setPlaceholderText("Ví dụ: 192.168.1.25:39123 (IP & Cổng trong mục Pair device with pairing code)")
+        self.pair_addr.setPlaceholderText("Trong mục Ghép nối bằng mã, ví dụ 192.168.1.25:39123")
         self.pair_code = QLineEdit()
         self.pair_code.setPlaceholderText("Mã ghép đôi 6 chữ số (ví dụ: 482915)")
         self.conn_addr = QLineEdit()
-        self.conn_addr.setPlaceholderText("IP & Cổng chính của Wireless Debugging (ví dụ: 192.168.1.25:41555)")
+        self.conn_addr.setPlaceholderText("Trong mục Gỡ lỗi không dây, ví dụ 192.168.1.25:41555")
 
         pair_btns = QHBoxLayout()
         btn_pair = QPushButton(t("1. Ghép đôi (Pair)"))
@@ -156,29 +156,29 @@ class SetupWizardDialog(QDialog):
     def _apply_status(self, has_adb: bool, has_srv: bool, devs: list[AdbDevice], has_apk: bool) -> None:
         self._devices = devs
         if has_adb and has_srv:
-            self.lbl_step1.setText("🟢 Bước 1: Công cụ Android (adb + scrcpy-server) đã sẵn sàng.")
+            self.lbl_step1.setText("✓ Bước 1: Công cụ kết nối đã sẵn sàng.")
         else:
-            self.lbl_step1.setText("🔴 Bước 1: Thiếu adb hoặc scrcpy-server. Hãy chạy install.bat để tải tự động.")
+            self.lbl_step1.setText("✕ Bước 1: Thiếu công cụ kết nối. Hãy cài lại PocketDeck, hoặc chạy install.bat.")
 
         ready = [d for d in devs if d.state == "device"]
         unauth = [d for d in devs if d.state == "unauthorized"]
         if ready:
             names = ", ".join(d.display_name for d in ready)
-            self.lbl_step2.setText(f"🟢 Bước 2: Đã nhận diện {len(ready)} thiết bị sẵn sàng: {names}")
+            self.lbl_step2.setText(f"✓ Bước 2: Đã nhận diện {len(ready)} thiết bị sẵn sàng: {names}")
         elif unauth:
             self.lbl_step2.setText(
-                "🟠 Bước 2: Đã thấy điện thoại nhưng chưa cấp quyền! Hãy mở khoá màn hình điện thoại và bấm 'Cho phép / Always allow USB debugging'."
+                "• Bước 2: Đã thấy điện thoại nhưng chưa cấp quyền! Hãy mở khoá màn hình điện thoại và bấm 'Cho phép / Always allow USB debugging'."
             )
         else:
             self.lbl_step2.setText(
-                "🟠 Bước 2: Chưa thấy thiết bị ADB. Hãy cắm cáp USB (bật Tuỳ chọn nhà phát triển > Gỡ lỗi USB) hoặc ghép đôi Không dây bên dưới."
+                "• Bước 2: Chưa thấy điện thoại. Hãy bật Tuỳ chọn nhà phát triển > Gỡ lỗi USB rồi cắm cáp, hoặc ghép đôi không dây bên dưới."
             )
 
         apk_path: Path | None = find_bundled_apk()
         if has_apk and apk_path is not None:
-            self.lbl_step3.setText(f"🟢 Bước 3: Đã có sẵn {apk_path.name} để cài 1 chạm sang điện thoại.")
+            self.lbl_step3.setText(f"✓ Bước 3: Đã có sẵn app để cài lên điện thoại.")
         else:
-            self.lbl_step3.setText("🟠 Bước 3: Chưa build gói PocketDeck-android.apk trong thư mục dist-apk.")
+            self.lbl_step3.setText("• Bước 3: Chưa có file cài đặt cho điện thoại. Hãy tải ở trang phát hành.")
 
         self.btn_connect_now.setEnabled(bool(ready and has_srv))
         self.btn_install_apk.setEnabled(bool(ready and has_apk))

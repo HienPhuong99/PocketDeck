@@ -68,7 +68,7 @@ def test_settings_switch_updates_ui_dialogs(tmp_path: Path) -> None:
             on_connect_decklink=lambda *_a: None,
             on_connect_adb=lambda *_a: None,
         )
-        assert conn.windowTitle() == "Connect PocketDeck — Control & File Transfer"
+        assert conn.windowTitle() == "Connect"
         conn.close()
 
         launcher = AppLauncherDialog(parent=None, load_apps_fn=lambda: [], on_open=lambda *_a: None)

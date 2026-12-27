@@ -89,6 +89,7 @@ jobs:
         shell: pwsh
         run: |
           $apk = Get-ChildItem apk-artifact -Filter *.apk | Select-Object -First 1
+          New-Item -ItemType Directory -Force dist-apk | Out-Null
           Copy-Item $apk.FullName dist-apk/PocketDeck-release.apk -Force
 
       - name: Build PocketDeck.exe

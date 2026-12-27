@@ -44,7 +44,7 @@ class SettingsDialog(QDialog):
         root.setSpacing(12)
 
         # 1. General & Security
-        gen_box = QGroupBox(t("Thiết bị & Bảo mật kiểu UltraViewer"))
+        gen_box = QGroupBox(t("Thiết bị và bảo mật"))
         gen_form = QFormLayout(gen_box)
 
         self.lang_combo = QComboBox()
@@ -59,7 +59,7 @@ class SettingsDialog(QDialog):
         self.name_edit = QLineEdit(str(settings["name"]))
         gen_form.addRow(t("Tên máy tính hiển thị:"), self.name_edit)
 
-        self.use_fixed_pw = QCheckBox(t("Sử dụng mật khẩu cố định để truy cập không cần người trực"))
+        self.use_fixed_pw = QCheckBox(t("Dùng mật khẩu cố định, không đổi mỗi lần mở"))
         self.use_fixed_pw.setChecked(bool(settings.get("use_fixed_password", False)))
         gen_form.addRow("", self.use_fixed_pw)
 
@@ -79,7 +79,7 @@ class SettingsDialog(QDialog):
         root.addWidget(gen_box)
 
         # 2. Stream & Window
-        stream_box = QGroupBox(t("Chất lượng Hình ảnh, Âm thanh & Cửa sổ"))
+        stream_box = QGroupBox(t("Hình, tiếng và cửa sổ"))
         stream_form = QFormLayout(stream_box)
 
         self.quality_combo = QComboBox()
@@ -90,7 +90,7 @@ class SettingsDialog(QDialog):
             if h == cur_h:
                 sel_idx = i
         self.quality_combo.setCurrentIndex(sel_idx)
-        stream_form.addRow(t("Độ phân giải luồng:"), self.quality_combo)
+        stream_form.addRow(t("Độ nét:"), self.quality_combo)
 
         self.fps_combo = QComboBox()
         self.fps_combo.addItem(t("60 FPS (Mượt nhất)"), 60)
@@ -102,29 +102,29 @@ class SettingsDialog(QDialog):
         self.bitrate_spin.setRange(2, 32)
         self.bitrate_spin.setSuffix(" Mbps")
         self.bitrate_spin.setValue(int(settings.get("bitrate_mbps", 8)))
-        stream_form.addRow(t("Bitrate tối đa:"), self.bitrate_spin)
+        stream_form.addRow(t("Băng thông tối đa:"), self.bitrate_spin)
 
-        self.audio_chk = QCheckBox(t("Phát âm thanh điện thoại ra loa máy tính"))
+        self.audio_chk = QCheckBox(t("Phát tiếng điện thoại ra loa máy tính"))
         self.audio_chk.setChecked(bool(settings.get("audio", True)))
         stream_form.addRow("", self.audio_chk)
 
-        self.notif_chk = QCheckBox(t("Hiện thông báo từ điện thoại trên PC (mặc định tắt)"))
+        self.notif_chk = QCheckBox(t("Hiện thông báo của điện thoại (bật cả trong app điện thoại)"))
         self.notif_chk.setChecked(bool(settings.get("show_phone_notifications", False)))
         stream_form.addRow("", self.notif_chk)
 
-        self.pc_ctrl_chk = QCheckBox(t("Cho phép điện thoại xem & điều khiển PC này (mặc định tắt, luôn hỏi trước)"))
+        self.pc_ctrl_chk = QCheckBox(t("Cho phép điện thoại điều khiển PC này (luôn hỏi trước)"))
         self.pc_ctrl_chk.setChecked(bool(settings.get("allow_pc_control", False)))
         stream_form.addRow("", self.pc_ctrl_chk)
 
-        self.nav_chk = QCheckBox(t("Hiện thanh nút điều hướng Android (◁ Quay lại  ○ Home  □ Đa nhiệm)"))
+        self.nav_chk = QCheckBox(t("Hiện thanh nút Quay lại, Home, Đa nhiệm"))
         self.nav_chk.setChecked(bool(settings.get("show_nav_bar", True)))
         stream_form.addRow("", self.nav_chk)
 
-        self.awake_chk = QCheckBox(t("Giữ máy tính không tự ngủ khi đang phản chiếu"))
+        self.awake_chk = QCheckBox(t("Không để máy tính ngủ khi đang chiếu"))
         self.awake_chk.setChecked(bool(settings.get("keep_awake", True)))
         stream_form.addRow("", self.awake_chk)
 
-        self.autostart_chk = QCheckBox(t("Khởi động ngầm cùng Windows dưới khay hệ thống"))
+        self.autostart_chk = QCheckBox(t("Mở cùng Windows, chạy ẩn dưới khay"))
         self.autostart_chk.setChecked(autostart.is_enabled())
         stream_form.addRow("", self.autostart_chk)
 

@@ -60,7 +60,7 @@ from .pc_control_banner import PcControlBanner, ask_pc_control_consent
 from .photos_window import PhotosDialog
 from .settings_dialog import SettingsDialog
 from .setup_wizard import SetupWizardDialog
-from .theme import APP_QSS, format_bytes, make_app_icon
+from .theme import APP_QSS, CARD, CLAY, HOVER, INK, LINE, MUTED, PAPER, format_bytes, make_app_icon
 
 log = logging.getLogger(__name__)
 
@@ -127,6 +127,12 @@ def _ui_font(px_size: int, bold: bool = False) -> QFont:
     f = QFont("Segoe UI")
     f.setPixelSize(max(9, px_size))
     f.setWeight(QFont.Weight.DemiBold if bold else QFont.Weight.Normal)
+    return f
+
+
+def _title_font(px_size: int) -> QFont:
+    f = QFont("Georgia")
+    f.setPixelSize(px_size)
     return f
 
 
@@ -290,7 +296,7 @@ class AsyncBackend:
             if text:
                 if _is_shown():  # the chat box answers the shown session
                     self.bridge.chat_received.emit(sender, text)
-                self.bridge.hint.emit(f"💬 {sender}: {text[:42]}")
+                self.bridge.hint.emit(f"{sender}: {text[:42]}")
 
         def _on_clip(text: str) -> None:
             if text and text != self._ignore_clip_echo and _is_shown():
@@ -765,7 +771,7 @@ class PhoneWindow(QWidget):
             r = QRectF(SHADOW - step * 0.45, SHADOW - step * 0.35 + 4, pr.width() + step * 0.9, pr.height() + step * 0.9)
             path = QPainterPath()
             path.addRoundedRect(r, radius + step * 0.35, radius + step * 0.35)
-            p.fillPath(path, QColor(2, 6, 23, alpha))
+            p.fillPath(path, QColor(31, 30, 27, alpha))
         p.end()
         self._shadow_cache_key = key
         self._shadow_pm = pm
@@ -786,20 +792,16 @@ class PhoneWindow(QWidget):
             sh_pm = self._ensure_shadow_pixmap(pr)
             p.drawPixmap(int(pr.x() - SHADOW), int(pr.y() - SHADOW), sh_pm)
 
-            # Titanium slate outer chassis
             chassis = QPainterPath()
             chassis.addRoundedRect(pr, outer_radius, outer_radius)
-            p.fillPath(chassis, QColor("#1e293b"))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor("#475569"), 1.4))
-            p.drawPath(chassis)
+            p.fillPath(chassis, QColor(INK))
 
         # Inner screen clip
         screen_path = QPainterPath()
         screen_path.addRoundedRect(sr, inner_radius, inner_radius)
         p.save()
         p.setClipPath(screen_path)
-        p.fillRect(sr, QColor("#0b1120"))
+        p.fillRect(sr, QColor(PAPER if self._qimage is None else INK))
 
         if self._qimage is not None:
             self._standby_hits.clear()
@@ -808,16 +810,16 @@ class PhoneWindow(QWidget):
             self._paint_standby_screen(p, sr)
 
         # Android punch-hole camera
-        if not self.fullscreen and sr.height() >= sr.width():
+        if self._qimage is not None and not self.fullscreen and sr.height() >= sr.width():
             cam_r = max(4.5, sr.width() * 0.017)
-            p.setPen(QPen(QColor("#1e293b"), 1.0))
-            p.setBrush(QColor("#020617"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(INK))
             p.drawEllipse(QPointF(sr.center().x(), sr.top() + cam_r * 2.3), cam_r, cam_r)
 
         # Touch trail & ripples
         now = time.monotonic()
         if len(self._touch_pts) >= 2:
-            p.setPen(QPen(QColor(96, 165, 250, 175), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setPen(QPen(QColor(181, 83, 47, 175), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             for i in range(1, len(self._touch_pts)):
                 p.drawLine(self._touch_pts[i - 1], self._touch_pts[i])
 
@@ -828,7 +830,7 @@ class PhoneWindow(QWidget):
                 prog = age / 0.35
                 alpha = int(170 * (1.0 - prog))
                 rad = 8.0 + 22.0 * prog
-                p.setPen(QPen(QColor(96, 165, 250, alpha), 2.2))
+                p.setPen(QPen(QColor(181, 83, 47, alpha), 2.2))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(pt, rad, rad)
                 alive_ripples.append((pt, t0))
@@ -860,95 +862,67 @@ class PhoneWindow(QWidget):
         pad = max(18.0, sr.width() * 0.075)
         y = sr.top() + sr.height() * 0.09
 
-        # Title
-        p.setFont(_ui_font(22, bold=True))
-        p.setPen(QColor("#f8fafc"))
-        p.drawText(QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 30), Qt.AlignmentFlag.AlignCenter, "PocketDeck")
-        y += 32
+        p.setFont(_title_font(26))
+        p.setPen(QColor(INK))
+        p.drawText(QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 36), Qt.AlignmentFlag.AlignCenter, "PocketDeck")
+        y += 38
 
-        p.setFont(_ui_font(12, bold=False))
-        p.setPen(QColor("#94a3b8"))
+        p.setFont(_ui_font(12))
+        p.setPen(QColor(MUTED))
         subtitle = (
             t("Đang kết nối: {}").format(self.backend.active_label)
             if self.backend.active_mode
-            else t("Chiếu màn hình • Điều khiển • Truyền File")
+            else t("Chiếu, điều khiển và gửi file")
         )
         p.drawText(QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 22), Qt.AlignmentFlag.AlignCenter, subtitle)
-        y += 34
+        y += 40
 
-        # UltraViewer ID + Password Card
-        card_h = 128.0
-        card_r = QRectF(sr.left() + pad, y, sr.width() - 2 * pad, card_h)
-        cpath = QPainterPath()
-        cpath.addRoundedRect(card_r, 12, 12)
-        p.fillPath(cpath, QColor("#162033"))
-        p.setPen(QPen(QColor("#334155"), 1.0))
-        p.drawPath(cpath)
+        # This PC's ID and password; a click copies them
+        card_r = QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 104.0)
+        p.setBrush(QColor(CARD))
+        p.setPen(QPen(QColor(LINE), 1.0))
+        p.drawRoundedRect(card_r, 12, 12)
         self._standby_hits.append((card_r, "copy_creds"))
+        for dy, h, font, color, txt in (
+            (12, 18, _ui_font(11), MUTED, t("ID máy này, bấm để sao chép")),
+            (32, 30, _mono_font(21), INK, self.settings.formatted_id),
+            (70, 20, _ui_font(13), INK, t("Mật khẩu  {}").format(self.settings.active_password())),
+        ):
+            p.setFont(font)
+            p.setPen(QColor(color))
+            p.drawText(
+                QRectF(card_r.left() + 14, card_r.top() + dy, card_r.width() - 28, h),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                txt,
+            )
+        y += card_r.height() + 20
 
-        p.setFont(_ui_font(11, bold=True))
-        p.setPen(QColor("#93c5fd"))
-        p.drawText(
-            QRectF(card_r.left() + 14, card_r.top() + 10, card_r.width() - 28, 18),
-            Qt.AlignmentFlag.AlignLeft,
-            t("ID CỦA MÁY NÀY (BẤM ĐỂ SAO CHÉP)"),
-        )
-
-        p.setFont(_mono_font(21, bold=True))
-        p.setPen(QColor("#f8fafc"))
-        p.drawText(
-            QRectF(card_r.left() + 14, card_r.top() + 30, card_r.width() - 28, 30),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            self.settings.formatted_id,
-        )
-
-        p.setFont(_ui_font(11, bold=False))
-        p.setPen(QColor("#94a3b8"))
-        p.drawText(
-            QRectF(card_r.left() + 14, card_r.top() + 68, card_r.width() - 28, 18),
-            Qt.AlignmentFlag.AlignLeft,
-            t("Mật khẩu phiên:  {}   •   Cổng {}").format(self.settings.active_password(), self.backend.host_port),
-        )
-        ips_txt = t("Chế độ: {}").format(t("Sẵn sàng nhận kết nối") if not self.backend.active_mode else self.backend.active_label)
-        p.drawText(
-            QRectF(card_r.left() + 14, card_r.top() + 92, card_r.width() - 28, 18),
-            Qt.AlignmentFlag.AlignLeft,
-            ips_txt,
-        )
-        y += card_h + 22
-
-        # Action Buttons inside screen
-        btns = [
-            ("connect", t("Kết nối Điện thoại (Ctrl+K)"), "#2563eb", "#1d4ed8"),
-            ("files", t("Truyền File 2 chiều (Ctrl+F)"), "#1e293b", "#334155"),
-            ("wizard", t("Hướng dẫn USB / Cài APK"), "#1e293b", "#334155"),
-            ("settings", t("Cài đặt Chất lượng & Bảo mật"), "#1e293b", "#334155"),
-        ]
-        btn_h = 40.0
-        btn_font_px = max(11, min(13, int((sr.width() - 2 * pad) / 21)))
-        for act_id, label, bg_hex, border_hex in btns:
-            if y + btn_h > sr.bottom() - 46:
+        # One main button; the rest are quiet
+        for act_id, label in (
+            ("connect", t("Kết nối điện thoại")),
+            ("files", t("Truyền file")),
+            ("wizard", t("Cài app lên điện thoại")),
+            ("settings", t("Cài đặt")),
+        ):
+            br = QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 40.0)
+            if br.bottom() > sr.bottom() - 46:
                 break
-            br = QRectF(sr.left() + pad, y, sr.width() - 2 * pad, btn_h)
-            bp = QPainterPath()
-            bp.addRoundedRect(br, 9, 9)
-            p.fillPath(bp, QColor(bg_hex))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(border_hex), 1.2))
-            p.drawPath(bp)
-            p.setFont(_ui_font(btn_font_px, bold=True))
-            p.setPen(QColor("#ffffff" if act_id == "connect" else "#e2e8f0"))
+            main = act_id == "connect"
+            p.setPen(Qt.PenStyle.NoPen if main else QPen(QColor(LINE), 1.0))
+            p.setBrush(QColor(CLAY if main else CARD))
+            p.drawRoundedRect(br, 10, 10)
+            p.setFont(_ui_font(13, bold=True))
+            p.setPen(QColor(CARD if main else INK))
             p.drawText(br, Qt.AlignmentFlag.AlignCenter, label)
             self._standby_hits.append((br, act_id))
-            y += btn_h + 10
+            y += br.height() + 10
 
-        # Footer hint
-        p.setFont(_ui_font(11, bold=False))
-        p.setPen(QColor("#64748b"))
+        p.setFont(_ui_font(11))
+        p.setPen(QColor(MUTED))
         p.drawText(
             QRectF(cx - (sr.width() - 24) / 2, sr.bottom() - 34, sr.width() - 24, 22),
             Qt.AlignmentFlag.AlignCenter,
-            t("Chuột phải mở Menu  •  Kéo thả file vào đây để gửi"),
+            t("Kéo thả file vào đây để gửi"),
         )
 
     def _paint_top_bar(self, p: QPainter, pr: QRectF) -> None:
@@ -960,33 +934,33 @@ class PhoneWindow(QWidget):
         bar_r = QRectF(pr.left(), pr.top() - TOP_BAR_H + 4, pr.width(), TOP_BAR_H - 8)
         bp = QPainterPath()
         bp.addRoundedRect(bar_r, 10, 10)
-        p.fillPath(bp, QColor(15, 23, 42, 235))
+        p.fillPath(bp, QColor(CARD))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor("#334155"), 1.0))
+        p.setPen(QPen(QColor(LINE), 1.0))
         p.drawPath(bp)
 
         # Status dot + title / hint / recording timer
         dot_x = bar_r.left() + 12
         dot_y = bar_r.center().y()
         if self.recorder is not None and self.recorder.alive:
-            p.setBrush(QColor("#ef4444"))
+            p.setBrush(QColor(CLAY))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(dot_x, dot_y), 4.5, 4.5)
             secs = int(self.recorder.seconds)
             status_txt = f"REC {secs // 60:02d}:{secs % 60:02d}"
         elif time.monotonic() < self._hint_until and self._hint_text:
-            p.setBrush(QColor("#3b82f6"))
+            p.setBrush(QColor(CLAY))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(dot_x, dot_y), 4.0, 4.0)
             status_txt = self._hint_text
         elif self.backend.active_mode:
-            p.setBrush(QColor("#22c55e"))
+            p.setBrush(QColor(CLAY))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(dot_x, dot_y), 4.0, 4.0)
             fps = self.backend.decoder.fps
             status_txt = f"{self.backend.active_label} • {fps:.0f}fps" if fps >= 1 else self.backend.active_label
         else:
-            p.setBrush(QColor("#64748b"))
+            p.setBrush(QColor(MUTED))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QPointF(dot_x, dot_y), 4.0, 4.0)
             status_txt = "PocketDeck"
@@ -996,7 +970,7 @@ class PhoneWindow(QWidget):
             ("close", "✕", 24),
             ("min", "—", 24),
             ("menu", "≡", 24),
-            ("files", t("Tệp ⇄"), 48),
+            ("files", t("Tệp"), 40),
             ("connect", t("Kết nối"), 54),
         ]
         cur_right = bar_r.right() - 6
@@ -1006,18 +980,16 @@ class PhoneWindow(QWidget):
             cur_right -= w + 4
             rp = QPainterPath()
             rp.addRoundedRect(r, 6, 6)
-            bg = QColor("#dc2626") if act_id == "close" and self.hovering else QColor("#1e293b")
-            if act_id == "files" and self.backend.active_mode:
-                bg = QColor("#2563eb")
-            p.fillPath(rp, bg)
-            p.setPen(QColor("#f8fafc"))
+            main = act_id == "files" and bool(self.backend.active_mode)
+            p.fillPath(rp, QColor(CLAY if main else HOVER))
+            p.setPen(QColor(CARD if main else INK))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, txt)
             self._top_hits.append((r, act_id))
 
         # Left status text clipped before buttons
         avail_w = max(40.0, cur_right - (bar_r.left() + 22))
         p.setFont(_ui_font(12, bold=True))
-        p.setPen(QColor("#e2e8f0"))
+        p.setPen(QColor(INK))
         fm = QFontMetrics(p.font())
         elided = fm.elidedText(status_txt, Qt.TextElideMode.ElideRight, int(avail_w))
         p.drawText(
@@ -1031,9 +1003,9 @@ class PhoneWindow(QWidget):
         nav_r = QRectF(pr.left(), pr.bottom() + 4, pr.width(), NAV_BAR_H - 6)
         np_path = QPainterPath()
         np_path.addRoundedRect(nav_r, 10, 10)
-        p.fillPath(np_path, QColor(15, 23, 42, 235))
+        p.fillPath(np_path, QColor(CARD))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor("#334155"), 1.0))
+        p.setPen(QPen(QColor(LINE), 1.0))
         p.drawPath(np_path)
 
         third = nav_r.width() / 3.0
@@ -1043,7 +1015,7 @@ class PhoneWindow(QWidget):
             ("recents", t("□ Đa nhiệm")),
         ]
         p.setFont(_ui_font(11, bold=True))
-        p.setPen(QColor("#cbd5e1"))
+        p.setPen(QColor(INK))
         for idx, (act, label) in enumerate(items):
             r = QRectF(nav_r.left() + idx * third, nav_r.top(), third, nav_r.height())
             short_lbl = label.split()[0] if third < 95 else label
@@ -1062,12 +1034,12 @@ class PhoneWindow(QWidget):
         box_r = QRectF(sr.left() + 10, sr.top() + 30, min(sr.width() - 20, 360), 86)
         bp = QPainterPath()
         bp.addRoundedRect(box_r, 8, 8)
-        p.fillPath(bp, QColor(2, 6, 23, 215))
-        p.setPen(QPen(QColor("#334155"), 1.0))
+        p.fillPath(bp, QColor(31, 30, 27, 215))
+        p.setPen(Qt.PenStyle.NoPen)
         p.drawPath(bp)
 
         p.setFont(_mono_font(11, bold=False))
-        p.setPen(QColor("#e2e8f0"))
+        p.setPen(QColor(PAPER))
         for i, ln in enumerate(lines):
             p.drawText(
                 QRectF(box_r.left() + 10, box_r.top() + 8 + i * 18, box_r.width() - 20, 18),
@@ -1199,17 +1171,6 @@ class PhoneWindow(QWidget):
         self._close_pc_banner()
         self.backend.pc_remote.stop(send_bye=True, loop=self.backend.loop)
         self.show_hint(t("Đã ngắt điều khiển PC từ xa"))
-
-    def _toggle_allow_pc_control(self, checked: bool) -> None:
-        self.settings["allow_pc_control"] = bool(checked)
-        self.settings.save()
-        if not checked:
-            self.stop_pc_remote_control()
-        self.show_hint(
-            t("Đã bật cho phép điều khiển PC (luôn hỏi trước mỗi kết nối)")
-            if checked
-            else t("Đã tắt cho phép điều khiển PC")
-        )
 
     def _on_periodic_tick(self) -> None:
         if self.recorder is not None or self.show_stats or (time.monotonic() < self._hint_until):
@@ -1443,6 +1404,8 @@ class PhoneWindow(QWidget):
         dlg = SettingsDialog(self.settings, parent=self)
         if dlg.exec():
             lang.use(str(self.settings.get("language", "vi")))
+            if not self.settings.get("allow_pc_control", False):
+                self.stop_pc_remote_control()
             if self.tray is not None:
                 self.tray.setContextMenu(self._build_menu())
             self.backend.discovery.update_info(device_name=str(self.settings["name"]))
@@ -1772,112 +1735,52 @@ class PhoneWindow(QWidget):
         menu = QMenu(parent_widget or self)
         menu.setStyleSheet(APP_QSS)
 
-        act_conn = QAction(t("🔌 Kết nối Điện thoại / Đối tác... (Ctrl+K)"), menu)
-        act_conn.triggered.connect(self.open_connect_dialog)
-        menu.addAction(act_conn)
+        def add(target: QMenu, label: str, fn: Callable[..., Any], checked: bool | None = None) -> None:
+            act = QAction(label, target)
+            if checked is not None:
+                act.setCheckable(True)
+                act.setChecked(checked)
+            act.triggered.connect(fn)
+            target.addAction(act)
 
-        act_files = QAction(t("📂 Truyền File 2 chiều & Chat kiểu UltraViewer (Ctrl+F)"), menu)
-        act_files.triggered.connect(self.open_file_transfer_window)
-        menu.addAction(act_files)
-
-        act_apps = QAction(t("🚀 Mở ứng dụng / link... (Ctrl+O)"), menu)
-        act_apps.triggered.connect(self.open_app_launcher)
-        menu.addAction(act_apps)
-
-        act_photos = QAction(t("🖼️ Chép ảnh & video mới (ADB)..."), menu)
-        act_photos.triggered.connect(self.open_photos_dialog)
-        menu.addAction(act_photos)
-
-        act_vd = QAction(t("🖥️ Mở ứng dụng trong màn hình phụ (ADB)..."), menu)
-        act_vd.triggered.connect(self.open_virtual_display_dialog)
-        menu.addAction(act_vd)
-
-        cam_menu = menu.addMenu(t("📷 Xem máy ảnh điện thoại (Android 12+)"))
-        act_cam_back = QAction(t("Camera sau"), cam_menu)
-        act_cam_back.triggered.connect(lambda: self.open_camera_window("back"))
-        cam_menu.addAction(act_cam_back)
-        act_cam_front = QAction(t("Camera trước"), cam_menu)
-        act_cam_front.triggered.connect(lambda: self.open_camera_window("front"))
-        cam_menu.addAction(act_cam_front)
-
+        add(menu, t("Kết nối... (Ctrl+K)"), lambda _c=False: self.open_connect_dialog())
         if self.backend.active_mode:
-            act_disc = QAction(t("❌ Ngắt kết nối ({})").format(self.backend.active_label), menu)
-            act_disc.triggered.connect(lambda: self.backend.submit(self.backend.disconnect_active()))
-            menu.addAction(act_disc)
-
+            label = t("Ngắt kết nối ({})").format(self.backend.active_label)
+            add(menu, label, lambda _c=False: self.backend.submit(self.backend.disconnect_active()))
+        add(menu, t("Truyền file và trò chuyện (Ctrl+F)"), lambda _c=False: self.open_file_transfer_window())
+        add(menu, t("Chép ảnh và video mới..."), lambda _c=False: self.open_photos_dialog())
         menu.addSeparator()
 
-        act_ctrl = QAction(t("🖱️ Bật điều khiển chuột & bàn phím"), menu)
-        act_ctrl.setCheckable(True)
-        act_ctrl.setChecked(self.control_enabled)
-        act_ctrl.triggered.connect(lambda v: setattr(self, "control_enabled", bool(v)))
-        menu.addAction(act_ctrl)
+        add(menu, t("Chụp màn hình PNG (Ctrl+S)"), lambda _c=False: self.save_screenshot(False))
+        rec = t("Dừng quay màn hình MP4 (Ctrl+R)") if self.recorder else t("Quay video màn hình MP4 (Ctrl+R)")
+        add(menu, rec, lambda _c=False: self.toggle_recording())
 
-        act_shot = QAction(t("📸 Chụp màn hình PNG (Ctrl+S)"), menu)
-        act_shot.triggered.connect(lambda: self.save_screenshot(False))
-        menu.addAction(act_shot)
-
-        rec_lbl = t("⏹️ Dừng quay màn hình MP4 (Ctrl+R)") if self.recorder else t("🔴 Quay video màn hình MP4 (Ctrl+R)")
-        act_rec = QAction(rec_lbl, menu)
-        act_rec.triggered.connect(self.toggle_recording)
-        menu.addAction(act_rec)
-
-        act_rot = QAction(t("🔄 Xoay màn hình điện thoại"), menu)
-        act_rot.triggered.connect(lambda: self.backend.send_nav("rotate"))
-        menu.addAction(act_rot)
-
+        phone = menu.addMenu(t("Điện thoại"))
+        add(phone, t("Mở ứng dụng / link... (Ctrl+O)"), lambda _c=False: self.open_app_launcher())
+        add(phone, t("Mở ứng dụng trong màn hình phụ..."), lambda _c=False: self.open_virtual_display_dialog())
+        cam = phone.addMenu(t("Xem máy ảnh điện thoại (Android 12+)"))
+        add(cam, t("Camera sau"), lambda _c=False: self.open_camera_window("back"))
+        add(cam, t("Camera trước"), lambda _c=False: self.open_camera_window("front"))
+        phone.addSeparator()
+        add(phone, t("Xoay màn hình điện thoại"), lambda _c=False: self.backend.send_nav("rotate"))
         if self.backend.active_mode:
-            for label, key in ((t("🔊 Tăng âm lượng (Ctrl+↑)"), "volume_up"), (t("🔉 Giảm âm lượng (Ctrl+↓)"), "volume_down")):
-                act_vol = QAction(label, menu)
-                act_vol.triggered.connect(lambda _c=False, k=key: self.backend.send_nav(k))
-                menu.addAction(act_vol)
+            add(phone, t("Tăng âm lượng (Ctrl+↑)"), lambda _c=False: self.backend.send_nav("volume_up"))
+            add(phone, t("Giảm âm lượng (Ctrl+↓)"), lambda _c=False: self.backend.send_nav("volume_down"))
         if self.backend.scrcpy_session is not None:
-            for label, on in ((t("🌙 Tắt màn hình điện thoại, vẫn chiếu"), False), (t("💡 Bật lại màn hình điện thoại"), True)):
-                act_scr = QAction(label, menu)
-                act_scr.triggered.connect(lambda _c=False, v=on: self.backend.set_phone_screen(v))
-                menu.addAction(act_scr)
+            add(phone, t("Tắt màn hình điện thoại, vẫn chiếu"), lambda _c=False: self.backend.set_phone_screen(False))
+            add(phone, t("Bật lại màn hình điện thoại"), lambda _c=False: self.backend.set_phone_screen(True))
+
+        win = menu.addMenu(t("Cửa sổ"))
+        add(win, t("Điều khiển bằng chuột và bàn phím"), lambda v: setattr(self, "control_enabled", bool(v)), self.control_enabled)
+        add(win, t("Luôn nổi trên cùng"), self.toggle_always_on_top, bool(self.settings.get("always_on_top", False)))
+        add(win, t("Hiện thông số hình (Ctrl+I)"), lambda v: (setattr(self, "show_stats", bool(v)), self.update()), self.show_stats)
+        opacity = win.addMenu(t("Độ trong suốt cửa sổ"))
+        for pct in (100, 90, 75, 50):
+            add(opacity, f"{pct}%", lambda _c=False, v=pct / 100.0: self._set_opacity(v))
 
         menu.addSeparator()
-
-        act_top = QAction(t("📌 Luôn nổi trên cùng (Always on Top)"), menu)
-        act_top.setCheckable(True)
-        act_top.setChecked(bool(self.settings.get("always_on_top", False)))
-        act_top.triggered.connect(self.toggle_always_on_top)
-        menu.addAction(act_top)
-
-        act_stats = QAction(t("📊 Hiện thông số luồng H.264 (Ctrl+I)"), menu)
-        act_stats.setCheckable(True)
-        act_stats.setChecked(self.show_stats)
-        act_stats.triggered.connect(lambda v: (setattr(self, "show_stats", bool(v)), self.update()))
-        menu.addAction(act_stats)
-
-        act_notif = QAction(t("🔔 Hiện thông báo điện thoại trên PC"), menu)
-        act_notif.setCheckable(True)
-        act_notif.setChecked(bool(self.settings.get("show_phone_notifications", False)))
-        act_notif.triggered.connect(self._toggle_phone_notifications)
-        menu.addAction(act_notif)
-
-        act_pc = QAction(t("🖥️ Cho phép điện thoại điều khiển PC này"), menu)
-        act_pc.setCheckable(True)
-        act_pc.setChecked(bool(self.settings.get("allow_pc_control", False)))
-        act_pc.triggered.connect(self._toggle_allow_pc_control)
-        menu.addAction(act_pc)
-
-        op_menu = menu.addMenu(t("🌗 Độ trong suốt cửa sổ"))
-        for pct in (100, 90, 75, 50):
-            val = pct / 100.0
-            a = QAction(f"{pct}%", op_menu)
-            a.triggered.connect(lambda _c=False, v=val: self._set_opacity(v))
-            op_menu.addAction(a)
-
-        act_wiz = QAction(t("🛠️ Hướng dẫn USB / Cài PocketDeck.apk..."), menu)
-        act_wiz.triggered.connect(self.open_wizard_dialog)
-        menu.addAction(act_wiz)
-
-        act_set = QAction(t("⚙️ Cài đặt..."), menu)
-        act_set.triggered.connect(self.open_settings_dialog)
-        menu.addAction(act_set)
-
+        add(menu, t("Cài app và nối cáp..."), lambda _c=False: self.open_wizard_dialog())
+        add(menu, t("Cài đặt..."), lambda _c=False: self.open_settings_dialog())
         menu.addSeparator()
         act_quit = QAction(t("Thoát PocketDeck"), menu)
         act_quit.triggered.connect(self._quit_app)
@@ -1888,15 +1791,6 @@ class PhoneWindow(QWidget):
         self.settings["opacity"] = val
         self.settings.save()
         self.setWindowOpacity(val)
-
-    def _toggle_phone_notifications(self, checked: bool) -> None:
-        self.settings["show_phone_notifications"] = bool(checked)
-        self.settings.save()
-        self.show_hint(
-            "Đã bật hiện thông báo điện thoại (cần bật cả trong app Android)"
-            if checked
-            else "Đã tắt hiện thông báo điện thoại"
-        )
 
     def _show_context_menu(self, global_pos: QPoint) -> None:
         self._build_menu().exec(global_pos)

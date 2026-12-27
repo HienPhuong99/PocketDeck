@@ -75,8 +75,8 @@ fun AirPlayTab(onOpenFullscreenAirPlay: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCardElevated),
-            border = BorderStroke(1.dp, SlateBorder),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, Line),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -87,11 +87,11 @@ fun AirPlayTab(onOpenFullscreenAirPlay: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Đầu nhận AirPlay (PocketPane)", style = MaterialTheme.typography.titleMedium)
+                        Text("Nhận màn hình iPhone", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Biến máy Android này thành màn hình nhận phản chiếu không dây cho iPhone / iPad / Mac.",
+                            text = "iPhone, iPad hoặc Mac chiếu lên máy này qua AirPlay.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = InkSoft,
                         )
                     }
                     Spacer(Modifier.width(12.dp))
@@ -101,16 +101,16 @@ fun AirPlayTab(onOpenFullscreenAirPlay: () -> Unit) {
                     )
                 }
 
-                HorizontalDivider(color = SlateBorder)
+                HorizontalDivider(color = Line)
 
                 Text(
                     text = if (airPlay.receiverEnabled) {
-                        "Tên hiển thị trên iPhone: \"${settings.deviceName}\"  •  IP: $primaryIp:${airPlay.rtspPort}"
+                        "Trên iPhone, chọn tên \"${settings.deviceName}\""
                     } else {
-                        "Trạng thái: Đang tắt"
+                        "Đang tắt"
                     },
                     style = TabularTextStyle.copy(fontSize = 12.sp),
-                    color = if (airPlay.receiverEnabled) EmeraldOk else TextSecondary,
+                    color = InkSoft,
                 )
 
                 if (airPlay.streamingClientName.isNotEmpty()) {
@@ -142,7 +142,7 @@ fun AirPlayTab(onOpenFullscreenAirPlay: () -> Unit) {
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.Black),
-                border = BorderStroke(1.dp, SlateBorder),
+                border = BorderStroke(1.dp, Line),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -180,10 +180,10 @@ fun AirPlayTab(onOpenFullscreenAirPlay: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
-                                .background(SlateBg.copy(alpha = 0.88f), RoundedCornerShape(12.dp))
+                                .background(Paper.copy(alpha = 0.88f), RoundedCornerShape(12.dp))
                                 .padding(20.dp),
                         ) {
-                            Icon(Icons.Rounded.CastConnected, null, tint = AccentSky, modifier = Modifier.size(40.dp))
+                            Icon(Icons.Rounded.CastConnected, null, tint = Clay, modifier = Modifier.size(40.dp))
                             Text(
                                 text = "Đang chờ kết nối từ iPhone / iPad...",
                                 style = MaterialTheme.typography.titleMedium,
@@ -193,7 +193,7 @@ fun AirPlayTab(onOpenFullscreenAirPlay: () -> Unit) {
                                     "2. Mở Trung tâm điều khiển → Phản chiếu màn hình\n" +
                                     "3. Chọn \"${settings.deviceName}\"",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
+                                color = InkSoft,
                             )
                         }
                     }
@@ -225,18 +225,18 @@ fun SettingsTab() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            border = BorderStroke(1.dp, SlateBorder),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, Line),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("NHẬN DIỆN & BẢO MẬT", style = MaterialTheme.typography.labelMedium, color = AccentSky)
+                Text("Máy này", style = MaterialTheme.typography.titleMedium)
 
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Tên thiết bị hiển thị") },
+                    label = { Text("Tên máy") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -244,31 +244,31 @@ fun SettingsTab() {
                 OutlinedTextField(
                     value = fixedPass,
                     onValueChange = { fixedPass = it },
-                    label = { Text("Mật khẩu cố định (tuỳ chọn, để trống nếu dùng mật khẩu phiên)") },
+                    label = { Text("Mật khẩu cố định (không bắt buộc)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                HorizontalDivider(color = SlateBorder)
+                HorizontalDivider(color = Line)
 
-                Text("CHẤT LƯỢNG PHẢN CHIẾU MÀN HÌNH", style = MaterialTheme.typography.labelMedium, color = AccentSky)
+                Text("Hình và tiếng khi chiếu", style = MaterialTheme.typography.titleMedium)
 
-                Text("Độ phân giải tối đa", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("Độ nét", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(960 to "HD 960p", 1280 to "HD+ 1280p", 1920 to "Full HD 1080p").forEach { (v, label) ->
+                    listOf(960 to "Thường", 1280 to "Nét", 1920 to "Rất nét").forEach { (v, label) ->
                         FilterChip(selected = maxDim == v, onClick = { maxDim = v }, label = { Text(label) })
                     }
                 }
 
-                Text("Băng thông Video (Bitrate)", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("Băng thông (Mbps)", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(2, 4, 8, 12).forEach { mb ->
-                        FilterChip(selected = bitrate == mb, onClick = { bitrate = mb }, label = { Text("$mb Mbps") })
+                        FilterChip(selected = bitrate == mb, onClick = { bitrate = mb }, label = { Text("$mb") })
                     }
                 }
 
-                Text("Tốc độ khung hình", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("Tốc độ khung hình", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(30, 60).forEach { f ->
                         FilterChip(selected = fps == f, onClick = { fps = f }, label = { Text("$f FPS") })
@@ -281,8 +281,8 @@ fun SettingsTab() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Truyền kèm âm thanh hệ thống", style = MaterialTheme.typography.bodyMedium)
-                        Text("Yêu cầu Android 10+ khi chia sẻ màn hình", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("Gửi kèm tiếng của máy", style = MaterialTheme.typography.bodyMedium)
+                        Text("Cần Android 10 trở lên", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                     }
                     Switch(checked = shareAudio, onCheckedChange = { shareAudio = it })
                 }
@@ -293,8 +293,8 @@ fun SettingsTab() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Chuyển thông báo điện thoại sang PC", style = MaterialTheme.typography.bodyMedium)
-                        Text("Mặc định tắt; cần cấp quyền Truy cập thông báo bên dưới", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("Hiện thông báo của máy này trên máy tính", style = MaterialTheme.typography.bodyMedium)
+                        Text("Cần quyền đọc thông báo ở dưới", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                     }
                     Switch(checked = forwardNotifs, onCheckedChange = { forwardNotifs = it })
                 }
@@ -306,7 +306,7 @@ fun SettingsTab() {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("AirPlay H.265 / 4K (thử nghiệm)", style = MaterialTheme.typography.bodyMedium)
-                        Text("Tắt rồi bật lại đầu nhận AirPlay để áp dụng", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("Tắt rồi bật lại đầu nhận AirPlay để áp dụng", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                     }
                     Switch(checked = airPlayHevc, onCheckedChange = { airPlayHevc = it })
                 }
@@ -335,13 +335,13 @@ fun SettingsTab() {
         }
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            border = BorderStroke(1.dp, SlateBorder),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, Line),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("QUYỀN HỆ THỐNG ANDROID", style = MaterialTheme.typography.labelMedium, color = AccentSky)
+                Text("Quyền trên máy này", style = MaterialTheme.typography.titleMedium)
 
                 OutlinedButton(
                     onClick = {
@@ -351,7 +351,7 @@ fun SettingsTab() {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Mở Cài đặt Trợ năng (Điều khiển cảm ứng)")
+                    Text("Trợ năng, để máy tính chạm và gõ")
                 }
 
                 OutlinedButton(
@@ -362,7 +362,7 @@ fun SettingsTab() {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Mở Quyền Truy cập Thông báo (Thông báo sang PC)")
+                    Text("Đọc thông báo")
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -375,15 +375,15 @@ fun SettingsTab() {
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Mở Quyền Truy cập Tất cả Tệp (Truyền File)")
+                        Text("Xem mọi tệp")
                     }
                 }
 
-                HorizontalDivider(color = SlateBorder)
+                HorizontalDivider(color = Line)
                 Text(
-                    text = "PocketDeck v${com.pocketdeck.android.BuildConfig.VERSION_NAME} (Android & Windows) • Giao thức DeckLink v1 AES-256-GCM + AirPlay RTSP • Giấy phép nguồn mở GPL-3.0",
+                    text = "PocketDeck v${com.pocketdeck.android.BuildConfig.VERSION_NAME}, mã nguồn mở GPL-3.0",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = InkSoft,
                 )
             }
         }

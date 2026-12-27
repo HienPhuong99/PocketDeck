@@ -200,7 +200,7 @@ private fun ViewerScreen(
         // Floating control bar (hidden in PiP)
         if (!isPip) {
             Surface(
-                color = SlateBg.copy(alpha = 0.84f),
+                color = Ink.copy(alpha = 0.84f),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -222,7 +222,7 @@ private fun ViewerScreen(
                             Icon(Icons.Rounded.Apps, contentDescription = "Đa nhiệm", tint = Color.White)
                         }
                         IconButton(onClick = { showTextDialog = true }, modifier = Modifier.size(38.dp)) {
-                            Icon(Icons.Rounded.Keyboard, contentDescription = "Nhập chữ Tiếng Việt", tint = AccentSky)
+                            Icon(Icons.Rounded.Keyboard, contentDescription = "Nhập chữ Tiếng Việt", tint = InkSoft)
                         }
                     }
 
@@ -230,7 +230,7 @@ private fun ViewerScreen(
                         Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Hình trong hình (PiP)", tint = Color.White)
                     }
                     IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = DangerRed)
+                        Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = Color.White)
                     }
                 }
             }
@@ -241,12 +241,12 @@ private fun ViewerScreen(
         var inputText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showTextDialog = false },
-            title = { Text("Gửi văn bản Tiếng Việt sang đối tác") },
+            title = { Text("Gửi chữ sang máy kia") },
             text = {
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("Nhập nội dung cần gõ...") },
+                    placeholder = { Text("Nội dung cần gõ") },
                 )
             },
             confirmButton = {

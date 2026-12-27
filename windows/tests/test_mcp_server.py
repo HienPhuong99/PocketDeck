@@ -22,13 +22,15 @@ def test_ai_sees_and_controls_the_phone(tmp_path: Path) -> None:
         assert (await handle(phone, {"id": 1, "method": "tools/list"}))["result"]["tools"] == TOOLS
         picture = (await call("screenshot"))["content"][0]
         assert base64.b64decode(picture["data"])[:2] == b"\xff\xd8"
+        seen = (await call("read_screen"))["content"][0]["text"].splitlines()
+        assert seen == ['0.500,0.250 button: "Gửi \\"thư\\""', '0.500,0.400 password field: ""']
         await call("tap", x=0.5, y=0.25)
         await call("type_text", text="Tiếng Việt")
         await call("press_key", key="back")
         assert (await call("tap", x=540, y=0.2))["isError"]
         assert (await call("press_key", key="power_off"))["isError"]
-        assert [c["action"] for c in fake.received_controls] == ["touch_down", "touch_up", "text", "key"]
-        assert fake.received_controls[2]["text"] == "Tiếng Việt"
+        assert [c["action"] for c in fake.received_controls] == ["read_screen", "touch_down", "touch_up", "text", "key"]
+        assert fake.received_controls[3]["text"] == "Tiếng Việt"
         await phone.session.close("done")
         await fake.stop()
 

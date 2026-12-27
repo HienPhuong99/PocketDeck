@@ -33,8 +33,6 @@ android/*.iml
 *.aab
 *.ap_
 *.dex
-!dist-apk/
-!dist-apk/*.apk
 release-assets/
 
 # OS / Editor

@@ -13,6 +13,7 @@ ICON_FILE = SPEC_DIR / "assets" / "pocketdeck.ico"
 datas: list[tuple[str, str]] = []
 if ICON_FILE.is_file():
     datas.append((str(ICON_FILE), "assets"))
+datas += [(str(png), "assets") for png in (SPEC_DIR / "assets").glob("*.png")]
 
 # Bundle compiled Android APK inside PocketDeck.exe distribution for 1-click USB install
 apk_candidates = [
