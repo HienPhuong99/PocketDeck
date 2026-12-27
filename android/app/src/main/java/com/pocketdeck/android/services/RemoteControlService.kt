@@ -139,7 +139,10 @@ class RemoteControlService : AccessibilityService() {
 
     /** Lifts every finger, so that a session that ends in the middle of a drag leaves nothing pressed. */
     @Synchronized
-    fun releaseTouches() = touch.liftAll()
+    fun releaseTouches() {
+        touch.liftAll()
+        secret = ""
+    }
 
     private fun dispatchChunk(strokes: List<LiveTouch.Stroke>, durationMs: Long): Boolean {
         val builder = GestureDescription.Builder()
@@ -206,7 +209,26 @@ class RemoteControlService : AccessibilityService() {
         return runCatching { dispatchGesture(gesture, callback, null) }.getOrDefault(false)
     }
 
-    private fun findFocusedEditable(): AccessibilityNodeInfo? = locateEditable()?.apply { refresh() }
+    // The field that the last key went to: walking a whole window for every key takes longer than the key itself.
+    private var lastField: AccessibilityNodeInfo? = null
+
+    // What the PC typed into a password field, which only shows dots. Kept in memory for a short while.
+    private var secret = ""
+    private var secretAt = 0L
+
+    private fun findFocusedEditable(): AccessibilityNodeInfo? {
+        lastField?.let {
+            if (it.windowId == rootInActiveWindow?.windowId && it.refresh() && it.isFocused && it.isEditable) return it
+        }
+        secret = ""
+        return locateEditable()?.apply { refresh() }.also { lastField = it }
+    }
+
+    /** The real text of [node], or null for a password field with text that did not come from the PC. */
+    private fun realText(node: AccessibilityNodeInfo): String? {
+        if (SystemClock.uptimeMillis() - secretAt > SECRET_MS) secret = ""
+        return if (node.isPassword) textBehindDots(shownText(node), secret) else shownText(node)
+    }
 
     private fun locateEditable(): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
@@ -224,14 +246,16 @@ class RemoteControlService : AccessibilityService() {
     private fun injectUnicodeText(text: String) {
         val node = findFocusedEditable()
         if (node != null) {
-            val current = shownText(node)
-            val selStart = node.textSelectionStart.takeIf { it in 0..current.length } ?: current.length
-            val selEnd = node.textSelectionEnd.takeIf { it in 0..current.length } ?: current.length
-            val lo = minOf(selStart, selEnd)
-            val hi = maxOf(selStart, selEnd)
-            val updated = current.substring(0, lo) + text + current.substring(hi)
+            val current = realText(node)
+            if (current != null) {
+                val selStart = node.textSelectionStart.takeIf { it in 0..current.length } ?: current.length
+                val selEnd = node.textSelectionEnd.takeIf { it in 0..current.length } ?: current.length
+                val lo = minOf(selStart, selEnd)
+                val hi = maxOf(selStart, selEnd)
+                val updated = current.substring(0, lo) + text + current.substring(hi)
 
-            if (replaceText(node, updated, lo + text.length)) return
+                if (replaceText(node, updated, lo + text.length)) return
+            }
         }
 
         // Clipboard + ACTION_PASTE fallback for custom editors (e.g. WebViews / canvas inputs)
@@ -240,6 +264,7 @@ class RemoteControlService : AccessibilityService() {
             cm.setPrimaryClip(ClipData.newPlainText("PocketDeck", text))
             rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 ?.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            if (node?.isPassword == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
         }
     }
 
@@ -263,7 +288,11 @@ class RemoteControlService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
-        await(node) { node.isPassword || shownText(node) == text }
+        if (node.isPassword) {
+            secret = text
+            secretAt = SystemClock.uptimeMillis()
+        }
+        await(node) { if (node.isPassword) shownText(node).length == text.length else shownText(node) == text }
         select(node, cursor, cursor)
         return true
     }
@@ -274,6 +303,7 @@ class RemoteControlService : AccessibilityService() {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
         }
         repeat(5) {
+            if (node.textSelectionStart == start && node.textSelectionEnd == end) return
             node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
             node.refresh()
             if (node.textSelectionStart == start && node.textSelectionEnd == end) return
@@ -315,7 +345,12 @@ class RemoteControlService : AccessibilityService() {
 
     private fun deleteNextToCursor(forward: Boolean) {
         val node = findFocusedEditable() ?: return
-        val current = shownText(node)
+        // One dot cannot be removed without knowing the rest, so an unknown password is emptied
+        val current = realText(node)
+        if (current == null) {
+            replaceText(node, "", 0)
+            return
+        }
         if (current.isEmpty()) return
 
         val selStart = node.textSelectionStart.takeIf { it in 0..current.length } ?: current.length
@@ -344,7 +379,10 @@ class RemoteControlService : AccessibilityService() {
                 return
             }
         }
-        injectUnicodeText("\n")
+        // Before Android 11 there is no Enter for a one-line field, and a line break would spoil its text.
+        // Compose fields do not say whether they take several lines, but they drop the break themselves.
+        val inCompose = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) != node
+        if (!node.isPassword && (node.isMultiLine || inCompose)) injectUnicodeText("\n")
     }
 
     companion object {
@@ -354,5 +392,15 @@ class RemoteControlService : AccessibilityService() {
         /** Gets the text that a remote "copy" or "cut" took, to pass it on to the partner. */
         @Volatile
         var onCopied: ((String) -> Unit)? = null
+
+        private const val SECRET_MS = 30_000L
     }
+}
+
+/** The text of a password field that shows [shown], when the PC last left [typed] in it; null if that is not known. */
+internal fun textBehindDots(shown: String, typed: String): String? = when {
+    shown.isEmpty() -> ""
+    shown.length == typed.length -> typed
+    shown.none { it in "•●∙·*" } -> shown // the phone is set to read passwords out
+    else -> null
 }
