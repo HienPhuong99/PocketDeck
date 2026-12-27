@@ -291,46 +291,46 @@ class WebFilePortal(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PocketDeck — Truyền File Nhanh Wi-Fi</title>
+<title>PocketDeck, gửi file</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body {
     margin: 0; padding: 20px;
-    background: #0f172a; color: #f8fafc;
+    background: #faf9f5; color: #1f1e1b;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     line-height: 1.5;
   }
   .wrap { max-width: 720px; margin: 0 auto; }
   h1 { font-size: 22px; margin: 0 0 4px 0; letter-spacing: -0.02em; }
-  .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; }
+  .sub { color: #6e6b63; font-size: 14px; margin-bottom: 18px; }
   .card {
-    background: #1e293b; border: 1px solid #334155;
+    background: #fff; border: 1px solid #e3e0d6;
     border-radius: 12px; padding: 16px; margin-bottom: 16px;
   }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   input[type="password"], input[type="text"] {
-    background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+    background: #fff; color: #1f1e1b; border: 1px solid #a8a498;
     border-radius: 8px; padding: 9px 12px; font-size: 15px;
     font-variant-numeric: tabular-nums; width: 150px;
   }
   button, .btn {
-    background: #2563eb; color: #fff; border: none; border-radius: 8px;
+    background: #b5532f; color: #fff; border: none; border-radius: 8px;
     padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
     text-decoration: none; display: inline-block;
   }
-  button.sec { background: #334155; }
-  .bar { height: 10px; background: #0f172a; border-radius: 6px; overflow: hidden; margin-top: 10px; display: none; }
-  .bar > div { height: 100%; width: 0%; background: #2563eb; transition: width 0.1s linear; }
+  button.sec { background: #f0eee6; color: #1f1e1b; }
+  .bar { height: 10px; background: #f0eee6; border-radius: 6px; overflow: hidden; margin-top: 10px; display: none; }
+  .bar > div { height: 100%; width: 0%; background: #b5532f; transition: width 0.1s linear; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #334155; }
-  th { color: #94a3b8; font-weight: 600; }
-  .msg { color: #93c5fd; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e3e0d6; }
+  th { color: #6e6b63; font-weight: 600; }
+  .msg { color: #6e6b63; font-size: 13px; margin-top: 8px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>PocketDeck Wi-Fi File Portal</h1>
+  <h1>PocketDeck</h1>
   <div class="sub">Truyền file trực tiếp giữa iPhone / Trình duyệt và điện thoại Android</div>
 
   <div class="card">
@@ -359,7 +359,7 @@ class WebFilePortal(
     </div>
     <table>
       <thead><tr><th>Tên tệp</th><th>Dung lượng</th><th>Tải về</th></tr></thead>
-      <tbody id="tbody"><tr><td colspan="3" style="color:#64748b;">Nhập mã PIN ở trên để xem tệp</td></tr></tbody>
+      <tbody id="tbody"><tr><td colspan="3" style="color:#6e6b63;">Nhập mã PIN ở trên để xem tệp</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -376,7 +376,7 @@ async function loadFiles(){
   const data = await r.json();
   const tb = document.getElementById('tbody');
   tb.innerHTML = '';
-  if(!data.files.length){ tb.innerHTML='<tr><td colspan="3" style="color:#64748b;">Chưa có tệp nào trong thư mục PocketDeck</td></tr>'; return; }
+  if(!data.files.length){ tb.innerHTML='<tr><td colspan="3" style="color:#6e6b63;">Chưa có tệp nào trong thư mục PocketDeck</td></tr>'; return; }
   for(const f of data.files){
     const tr = document.createElement('tr');
     const dl = '/api/download?pin='+encodeURIComponent(pin)+'&name='+encodeURIComponent(f.name);

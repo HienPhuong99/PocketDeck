@@ -1,6 +1,6 @@
 # PocketDeck
 
-> **Chiếu màn hình, điều khiển từ xa, nhận AirPlay từ iPhone và Truyền File 2 chiều + Chat kiểu UltraViewer** cho **Android & Windows** — lấy cảm hứng từ [PocketPane](https://github.com/HienPhuong99/pocketpane) nhưng được thiết kế trọn bộ cho hệ sinh thái Android và Windows.
+> **Chiếu màn hình, điều khiển từ xa, nhận AirPlay từ iPhone và Truyền File 2 chiều + Chat** cho **Android & Windows** — lấy cảm hứng từ [PocketPane](https://github.com/HienPhuong99/pocketpane) nhưng được thiết kế trọn bộ cho hệ sinh thái Android và Windows.
 
 ---
 
@@ -11,8 +11,8 @@ PocketDeck cung cấp **cả 2 phiên bản đầy đủ** trong cùng một kho
 | Tính năng | PocketDeck for Windows (`windows/`) | PocketDeck for Android (`android/`) |
 | :--- | :---: | :---: |
 | **Cửa sổ nổi hình điện thoại** (tự xoay dọc/ngang, ghim trên cùng, PiP) | Có (`PhoneWindow` không viền) | Có (`ViewerActivity` + Picture-in-Picture) |
-| **Kết nối ID 9 số + Mật khẩu 6 số kiểu UltraViewer** | Có (Máy khách & Máy chủ) | Có (Máy chủ chia sẻ & Máy khách điều khiển) |
-| **Truyền File 2 ngăn + Chat trực tiếp kiểu UltraViewer** | Có (`FileTransferWindow`, `Ctrl+F`) | Có (`FileTransferTab` 2 ngăn + Hàng đợi + Chat) |
+| **Kết nối ID 9 số + Mật khẩu 6 số** | Có (Máy khách & Máy chủ) | Có (Máy chủ chia sẻ & Máy khách điều khiển) |
+| **Truyền File 2 ngăn + Chat trực tiếp** | Có (`FileTransferWindow`, `Ctrl+F`) | Có (`FileTransferTab` 2 ngăn + Hàng đợi + Chat) |
 | **Kiểm tra toàn vẹn SHA-256 & Tự nối tiếp file dở (`.pocketdeck.part`)** | Có (khối `256 KiB`) | Có (khối `256 KiB`) |
 | **Kết nối qua USB / Wireless Debugging không cần cài app trước** | Có (`ADB` + `scrcpy-server` v5.0.1) | Hỗ trợ nhận lệnh từ Windows |
 | **Cài APK sang điện thoại 1 chạm qua cáp USB** | Có (`SetupWizard` nhúng sẵn APK) | File APK dựng sẵn tại [Bản phát hành](https://github.com/HienPhuong99/PocketDeck/releases/latest) |
@@ -59,8 +59,8 @@ flowchart LR
 
 ### 1. Cài đặt lên điện thoại / máy tính bảng / Android TV
 - Tải file `.apk` ở trang **[Bản phát hành](https://github.com/HienPhuong99/PocketDeck/releases/latest)** (Android 8.0 trở lên). Bản Windows đóng gói sẵn (`.zip`) cũng ở đó: giải nén rồi mở `PocketDeck.exe`.
-- **Lưu ý:** đừng dùng file cũ `dist-apk/PocketDeck-release.apk` (1.1.0): nó dùng giao thức DeckLink v1 nên **không kết nối được** với bản Windows hiện tại. Đang cài bản đó thì gỡ ra trước, vì chữ ký khác nhau.
-- Chép file `.apk` sang điện thoại để cài đặt, **hoặc** cắm cáp USB vào máy tính và bấm **Trợ lý Cài đặt APK 1 chạm** ngay trong ứng dụng Windows.
+- Đang cài bản khác chữ ký (máy báo lỗi khi cài đè) thì gỡ bản cũ ra trước.
+- Chép file `.apk` sang điện thoại để cài đặt, **hoặc** cắm cáp USB vào máy tính và bấm **Cài app lên điện thoại** ngay trong ứng dụng Windows.
 
 ### 2. Chạy PocketDeck trên Windows
 - **Cách 1 — Tự động cài đặt & tạo biểu tượng Desktop**:
@@ -101,8 +101,8 @@ test-all.bat
 | **Nút `≡` trên thanh công cụ**, hoặc chuột phải ngoài vùng hình | Mở menu |
 | **Gõ bàn phím trực tiếp** | Nhập chữ (hỗ trợ đầy đủ Tiếng Việt Unicode) sang ô nhập trên Android |
 | **`Ctrl + O`** | Tìm và mở ứng dụng hoặc liên kết trên điện thoại (chế độ ADB) |
-| **`Ctrl + F`** | Mở cửa sổ **Truyền File 2 ngăn & Chat kiểu UltraViewer** |
-| **`Ctrl + K`** | Mở bảng **Kết nối Đối tác** (ID + Mật khẩu / ADB / Quét mạng LAN) |
+| **`Ctrl + F`** | Mở cửa sổ **Truyền File 2 ngăn & Chat** |
+| **`Ctrl + K`** | Mở bảng **Kết nối** (ID + Mật khẩu / ADB / Quét mạng LAN) |
 | **`Ctrl + S`** | Chụp ảnh màn hình điện thoại ra `.png` |
 | **`Ctrl + R`** | Bắt đầu / Dừng quay video màn hình `.mp4` (có âm thanh) |
 | **`Ctrl + T`** | Bật / Tắt ghim cửa sổ luôn nổi trên cùng (`Always on Top`) |
@@ -123,22 +123,17 @@ Mất kết nối giữa chừng thì PocketDeck tự nối lại trong khoảng
 | Xem camera trước, sau của điện thoại trên PC, xoay và chụp hình | ADB, Android 12 trở lên |
 | Tắt màn hình điện thoại mà vẫn chiếu | ADB |
 | Hiện thông báo của điện thoại trên PC (mặc định tắt, bật ở cả hai máy) | App trên điện thoại |
-| Xem và điều khiển PC từ điện thoại (mặc định tắt; PC hỏi mỗi lần, luôn có thanh đỏ và nút ngắt) | App trên điện thoại |
+| Xem và điều khiển PC từ điện thoại (mặc định tắt; PC hỏi mỗi lần, luôn có thanh cảnh báo và nút ngắt) | App trên điện thoại |
 | Giao diện Tiếng Việt / English | *Cài đặt* |
 
-Cắm cáp một lần, mở *Trợ lý Cài đặt* và chuyển sang Wi-Fi: từ đó rút cáp thì PocketDeck tự nối tiếp qua Wi-Fi, mở lại ứng dụng cũng vậy, cho tới khi điện thoại khởi động lại. Trong thời gian đó cổng ADB 5555 của điện thoại mở trong mạng Wi-Fi, chỉ máy tính bạn đã *Cho phép gỡ lỗi* mới dùng được.
+Cắm cáp một lần, mở *Cài app lên điện thoại* và chuyển sang Wi-Fi: từ đó rút cáp thì PocketDeck tự nối tiếp qua Wi-Fi, mở lại ứng dụng cũng vậy, cho tới khi điện thoại khởi động lại. Trong thời gian đó cổng ADB 5555 của điện thoại mở trong mạng Wi-Fi, chỉ máy tính bạn đã *Cho phép gỡ lỗi* mới dùng được.
 
 Trên Android 10 trở xuống, phím Enter gõ từ PC qua app chỉ xuống dòng được ở ô nhiều dòng, và không có tác dụng trong các ứng dụng viết bằng Jetpack Compose; những chỗ đó hãy bấm nút trên màn hình.
 
-## Cho AI điều khiển điện thoại (MCP)
+## Dùng khi ở xa, và cho AI dùng điện thoại
 
-`windows/pocketdeck/mcp_server.py` cho trợ lý AI xem màn hình, chạm, vuốt, gõ chữ và bấm phím trên điện thoại qua Wi-Fi. Điện thoại cần đang *Chia sẻ màn hình* và đã bật quyền Trợ năng. Ví dụ với Claude Code, chạy trong thư mục `windows`:
-
-```bat
-claude mcp add pocketdeck -e POCKETDECK_HOST=192.168.1.20 -e POCKETDECK_PASSWORD=123456 -e PYTHONPATH=%CD% -- python -m pocketdeck.mcp_server
-```
-
-Hình màn hình điện thoại được gửi cho nhà cung cấp AI bạn dùng. AI được dặn phải hỏi trước khi gửi, mua, xoá, nhưng vẫn có thể nhầm: hãy nhìn khi nó làm.
+- Hai máy khác mạng: dùng một mạng riêng ảo như Tailscale rồi kết nối bằng địa chỉ ở dòng *Ở xa*. Xem [phần 4 của hướng dẫn](HUONG-DAN.md#4-dùng-khi-hai-máy-ở-xa-nhau).
+- `PocketDeck.exe --mcp` (hoặc `python -m pocketdeck.mcp_server` trong thư mục `windows`) là máy chủ MCP: trợ lý AI đọc chữ và nút trên màn hình, chụp hình khi cần, chạm, vuốt, gõ và bấm phím. Xem [phần 7 của hướng dẫn](HUONG-DAN.md#7-cho-ai-dùng-điện-thoại).
 
 ---
 
@@ -161,11 +156,10 @@ PocketDeck/
 │   ├── pocketdeck/
 │   │   ├── adb/              # Quản lý ADB, scrcpy v5.0.1 stream/control & hệ thống file ADB
 │   │   ├── media/            # Giải mã H.264, phát âm thanh PCM/Opus/AAC & quay Fragmented MP4
-│   │   ├── protocol/         # Giao thức DeckLink v2 & FileTransferManager 2 chiều kiểu UltraViewer
+│   │   ├── protocol/         # Giao thức DeckLink v2 & FileTransferManager 2 chiều
 │   │   └── ui/               # PhoneWindow, FileTransferWindow, ConnectDialog, SetupWizard, Settings
 │   ├── tools/                # Giả lập FakeAndroid, tạo icon .ico, tải công cụ Android & tạo shortcut
 │   └── tests/                # Kiểm thử tự động (Unit, E2E, UI offscreen, Python<->Kotlin TCP Bridge)
-├── dist-apk/                 # Chứa bản dựng sẵn PocketDeck-release.apk cài được ngay lên Android
 ├── docs/                     # Tài liệu kiến trúc (PLAN.md), giao thức (PROTOCOL.md), báo cáo (REPORT.md)
 ├── licenses/                 # Giấy phép thành phần mã nguồn mở (PlayFair GPL-3.0, scrcpy Apache-2.0)
 ├── HUONG-DAN.md              # Hướng dẫn sử dụng chi tiết từng bước bằng Tiếng Việt

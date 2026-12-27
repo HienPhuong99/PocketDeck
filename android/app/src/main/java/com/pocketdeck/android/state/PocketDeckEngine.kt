@@ -411,7 +411,13 @@ object PocketDeckEngine {
                 }
             },
             onControl = { ctrl ->
-                if (isInbound) {
+                if (isInbound && ctrl["action"] == "read_screen") {
+                    // Walking the windows can take a while, so other messages do not wait for it
+                    scope.launch {
+                        val items = RemoteControlService.instance.value?.let { runCatching { it.readScreen() }.getOrNull() }
+                        activeSession?.postControl("screen_items", mapOf("id" to ctrl["id"], "items" to items))
+                    }
+                } else if (isInbound) {
                     RemoteControlService.instance.value?.handleControlMessage(ctrl)
                 }
             },

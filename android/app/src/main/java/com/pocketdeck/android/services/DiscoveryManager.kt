@@ -81,6 +81,10 @@ fun parseHostPort(target: String, defaultPort: Int = 7200): Pair<String, Int>? {
     return norm to defaultPort
 }
 
+/** 100.64.0.0/10: the range private networks such as Tailscale hand out. */
+fun isVpnAddress(ip: String): Boolean =
+    ip.startsWith("100.") && ip.split('.').getOrNull(1)?.toIntOrNull() in 64..127
+
 fun localIpv4Addresses(): List<String> {
     val out = LinkedHashSet<String>()
     try {
@@ -89,13 +93,15 @@ fun localIpv4Addresses(): List<String> {
             if (!nif.isUp || nif.isLoopback) continue
             for (addr in Collections.list(nif.inetAddresses)) {
                 if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
-                    addr.hostAddress?.let { out.add(it) }
+                    val ip = addr.hostAddress ?: continue
+                    // Mobile carriers use the same range; only a VPN tunnel is reachable from outside.
+                    if (!isVpnAddress(ip) || nif.name.startsWith("tun")) out.add(ip)
                 }
             }
         }
     } catch (_: Exception) {
     }
-    return out.sorted()
+    return out.sortedWith(compareBy({ isVpnAddress(it) }, { it })) // Wi-Fi first
 }
 
 private fun broadcastTargets(): List<String> {

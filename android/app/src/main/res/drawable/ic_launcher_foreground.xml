@@ -4,23 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer phone frame -->
+    <!-- Phone -->
     <path
-        android:fillColor="#2563EB"
-        android:pathData="M36,22h36c3.3,0 6,2.7 6,6v52c0,3.3 -2.7,6 -6,6H36c-3.3,0 -6,-2.7 -6,-6V28C30,24.7 32.7,22 36,22z" />
-    <!-- Inner screen -->
+        android:pathData="M46,31h16c3.3,0 6,2.7 6,6v34c0,3.3 -2.7,6 -6,6H46c-3.3,0 -6,-2.7 -6,-6V37C40,33.7 42.7,31 46,31z"
+        android:strokeColor="#1F1E1B"
+        android:strokeWidth="3.5" />
+    <!-- One arrow each way -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M35,28h38v44H35z" />
-    <!-- Bidirectional transfer arrows inside screen -->
-    <path
-        android:fillColor="#60A5FA"
-        android:pathData="M42,45h16v-4l7,6l-7,6v-4H42z" />
-    <path
-        android:fillColor="#34D399"
-        android:pathData="M66,59H50v4l-7,-6l7,-6v4h16z" />
-    <!-- Bottom indicator bar -->
-    <path
-        android:fillColor="#E2E8F0"
-        android:pathData="M47,77h14v2.5H47z" />
+        android:pathData="M47,49.5h14l-3.5,-3.5M61,49.5l-3.5,3.5M61,58.5h-14l3.5,-3.5M47,58.5l3.5,3.5"
+        android:strokeColor="#B5532F"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3" />
 </vector>

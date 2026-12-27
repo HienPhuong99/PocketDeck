@@ -50,19 +50,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--port", type=int, default=None, help="Override local DeckLink TCP port")
     ap.add_argument("--connect", metavar="ID_OR_HOST", default="", help="Auto-connect to Partner ID or host:port")
     ap.add_argument("--password", default="", help="6-digit session password for --connect")
-    ap.add_argument("--files", action="store_true", help="Open UltraViewer Dual-Pane File Transfer Window on connect")
+    ap.add_argument("--files", action="store_true", help="Open the file transfer window on connect")
     ap.add_argument("--adb", metavar="SERIAL", default="", help="Auto-connect via ADB serial (or 'auto')")
     ap.add_argument("--record", action="store_true", help="Auto-start MP4 recording once video begins")
     ap.add_argument("--tray", action="store_true", help="Start minimized in Windows System Tray")
     ap.add_argument("--no-audio", action="store_true", help="Disable speaker audio device output")
     ap.add_argument("--grab", metavar="DIR", default="", help="Save rendered window PNG snapshots into DIR")
     ap.add_argument("--quit-after", type=float, default=0.0, help="Cleanly exit after N seconds")
+    ap.add_argument("--mcp", action="store_true", help="Serve an AI assistant over stdin/stdout (no window)")
     ap.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
     return ap.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.mcp:
+        from . import mcp_server
+
+        mcp_server.main()
+        return 0
     _set_windows_app_id()
 
     settings = Settings(local_mode=bool(args.local))

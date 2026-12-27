@@ -55,13 +55,13 @@ import com.pocketdeck.android.services.ScreenShareService
 import com.pocketdeck.android.state.PocketDeckEngine
 import com.pocketdeck.android.ui.AirPlayTab
 import com.pocketdeck.android.ui.ConnectTab
-import com.pocketdeck.android.ui.EmeraldOk
 import com.pocketdeck.android.ui.FileTransferTab
 import com.pocketdeck.android.ui.PocketDeckTheme
+import com.pocketdeck.android.ui.Clay
+import com.pocketdeck.android.ui.CardWhite
 import com.pocketdeck.android.ui.SettingsTab
-import com.pocketdeck.android.ui.SlateBg
-import com.pocketdeck.android.ui.SlateCardElevated
-import com.pocketdeck.android.ui.TextSecondary
+import com.pocketdeck.android.ui.Paper
+import com.pocketdeck.android.ui.InkSoft
 import com.pocketdeck.android.ui.ViewerActivity
 
 class MainActivity : ComponentActivity() {
@@ -101,13 +101,13 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Scaffold(
-                    containerColor = SlateBg,
+                    containerColor = Paper,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     topBar = {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SlateCardElevated)
+                                .background(Paper)
                                 .statusBarsPadding()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +115,6 @@ class MainActivity : ComponentActivity() {
                             Text(
                                 text = "PocketDeck",
                                 style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
                             )
                             Spacer(Modifier.weight(1f))
                             val online = conn.connected || isSharing || airPlay.receiverEnabled
@@ -123,7 +122,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(if (online) EmeraldOk else TextSecondary)
+                                    .background(if (online) Clay else InkSoft)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -134,12 +133,12 @@ class MainActivity : ComponentActivity() {
                                     else -> "Sẵn sàng"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (online) EmeraldOk else TextSecondary,
+                                color = if (online) Clay else InkSoft,
                             )
                         }
                     },
                     bottomBar = {
-                        NavigationBar(containerColor = SlateCardElevated) {
+                        NavigationBar(containerColor = CardWhite, tonalElevation = 0.dp) {
                             NavigationBarItem(
                                 selected = currentTab == 0,
                                 onClick = { currentTab = 0 },
@@ -158,7 +157,7 @@ class MainActivity : ComponentActivity() {
                                         Icon(Icons.Rounded.FolderCopy, contentDescription = null)
                                     }
                                 },
-                                label = { Text("Truyền File") },
+                                label = { Text("Tệp") },
                             )
                             NavigationBarItem(
                                 selected = currentTab == 2,

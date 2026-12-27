@@ -6,12 +6,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Path
+import android.graphics.Rect
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,6 +122,52 @@ class RemoteControlService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    /**
+     * What the open windows show, top window first: kind, label, and the center as fractions of the screen.
+     * Passwords and the keyboard are left out.
+     */
+    fun readScreen(): List<List<Any>> {
+        // This service does not follow every change on the screen, so the system would answer from an old copy
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache() else serviceInfo = serviceInfo
+        val (sw, sh) = realScreenSize(this)
+        val out = ArrayList<List<Any>>()
+        var visited = 0
+
+        fun label(node: AccessibilityNodeInfo): String {
+            if (node.isPassword) return node.hintText?.toString() ?: ""
+            return (node.text?.takeIf { it.isNotBlank() } ?: node.contentDescription ?: node.hintText)?.toString()?.trim() ?: ""
+        }
+
+        fun innerText(node: AccessibilityNodeInfo): String = (0 until node.childCount).mapNotNull(node::getChild)
+            .filter { it.isVisibleToUser && !it.isPassword && !it.isClickable }
+            .map { label(it).ifEmpty { innerText(it) } }.filter { it.isNotEmpty() }.joinToString(", ")
+
+        fun walk(node: AccessibilityNodeInfo, named: Boolean) {
+            if (!node.isVisibleToUser || out.size >= MAX_ITEMS || visited++ > MAX_NODES) return
+            val usable = node.isClickable || node.isEditable || node.isCheckable
+            val text = label(node).ifEmpty { if (usable) innerText(node) else "" }
+            if (usable || (text.isNotEmpty() && !named)) {
+                val box = Rect().also(node::getBoundsInScreen)
+                val kind = when {
+                    node.isPassword -> "password field"
+                    node.isEditable -> "text field"
+                    node.isCheckable -> if (node.isChecked) "checked" else "unchecked"
+                    usable -> "button"
+                    else -> "text"
+                } + (if (node.isFocused && node.isEditable) ", focused" else "") + (if (node.isEnabled) "" else ", disabled")
+                if (box.intersect(0, 0, sw, sh)) {
+                    out.add(listOf(kind, text.take(200), box.exactCenterX() / sw, box.exactCenterY() / sh))
+                }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, named || usable) }
+        }
+
+        windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.isActive }
+            .sortedByDescending { it.layer }
+            .forEach { w -> w.root?.let { walk(it, false) } }
+        return out
     }
 
     private fun resolveScreenCoords(msg: Map<String, Any?>, sw: Int, sh: Int): Pair<Float, Float> {
@@ -398,6 +446,8 @@ class RemoteControlService : AccessibilityService() {
         var onCopied: ((String) -> Unit)? = null
 
         private const val SECRET_MS = 30_000L
+        private const val MAX_ITEMS = 300
+        private const val MAX_NODES = 4000
     }
 }
 

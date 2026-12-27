@@ -2,7 +2,7 @@
 import socket
 import time
 
-from pocketdeck.discovery import LanDiscovery
+from pocketdeck.discovery import is_vpn_address, LanDiscovery
 
 
 def test_answers_after_a_receive_error():
@@ -17,3 +17,8 @@ def test_answers_after_a_receive_error():
             assert b"987654321" in s.recvfrom(2048)[0]
     finally:
         host.stop()
+
+
+def test_vpn_range() -> None:
+    assert [is_vpn_address(ip) for ip in ("100.64.0.1", "100.127.255.254", "100.63.0.1", "100.128.0.1", "192.168.1.6")] == [
+        True, True, False, False, False]

@@ -3,7 +3,7 @@ package com.pocketdeck.android.ui
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -17,33 +17,46 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
-val SlateBg = Color(0xFF0F172A)
-val SlateCard = Color(0xFF1E293B)
-val SlateCardElevated = Color(0xFF162033)
-val SlateBorder = Color(0xFF334155)
-val PrimaryBlue = Color(0xFF2563EB)
-val AccentSky = Color(0xFF60A5FA)
-val EmeraldOk = Color(0xFF10B981)
-val AmberWarn = Color(0xFFF59E0B)
-val DangerRed = Color(0xFFEF4444)
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFF94A3B8)
+// Three colors: paper, ink and one clay accent. The rest are tints of the first two.
+val Paper = Color(0xFFFAF9F5)
+val CardWhite = Color(0xFFFFFFFF)
+val Sand = Color(0xFFF0EEE6)
+val Line = Color(0xFFE3E0D6)
+val Ink = Color(0xFF1F1E1B)
+val InkSoft = Color(0xFF6E6B63)
+val Clay = Color(0xFFB5532F)
 
-private val PocketDeckColorScheme = darkColorScheme(
-    primary = PrimaryBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF1D4ED8),
-    onPrimaryContainer = Color.White,
-    secondary = AccentSky,
-    onSecondary = SlateBg,
-    background = SlateBg,
-    onBackground = TextPrimary,
-    surface = SlateCard,
-    onSurface = TextPrimary,
-    surfaceVariant = SlateCardElevated,
-    onSurfaceVariant = TextSecondary,
-    outline = SlateBorder,
-    error = DangerRed,
+// Every slot the widgets use is set, or Material falls back to its own purple tints.
+private val PocketDeckColorScheme = lightColorScheme(
+    primary = Clay,
+    onPrimary = CardWhite,
+    primaryContainer = Sand,
+    onPrimaryContainer = Ink,
+    secondary = InkSoft,
+    onSecondary = CardWhite,
+    secondaryContainer = Sand,
+    onSecondaryContainer = Ink,
+    tertiary = Clay,
+    onTertiary = CardWhite,
+    background = Paper,
+    onBackground = Ink,
+    surface = CardWhite,
+    onSurface = Ink,
+    surfaceVariant = Sand,
+    onSurfaceVariant = InkSoft,
+    surfaceTint = CardWhite,
+    surfaceContainerLowest = CardWhite,
+    surfaceContainerLow = CardWhite,
+    surfaceContainer = CardWhite,
+    surfaceContainerHigh = CardWhite,
+    surfaceContainerHighest = Sand,
+    inverseSurface = Ink,
+    inverseOnSurface = Paper,
+    inversePrimary = Paper,
+    outline = Color(0xFFA8A498),
+    outlineVariant = Line,
+    error = Clay,
+    onError = CardWhite,
 )
 
 val TabularTextStyle = TextStyle(
@@ -52,7 +65,7 @@ val TabularTextStyle = TextStyle(
 )
 
 private val PocketDeckTypography = Typography(
-    headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
+    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
     bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
@@ -79,7 +92,7 @@ fun rememberQrBitmap(content: String, sizePx: Int = 512): ImageBitmap? {
             )
             val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
             val pixels = IntArray(sizePx * sizePx)
-            val black = 0xFF0F172A.toInt()
+            val black = 0xFF1F1E1B.toInt()
             val white = 0xFFFFFFFF.toInt()
             for (y in 0 until sizePx) {
                 val offset = y * sizePx

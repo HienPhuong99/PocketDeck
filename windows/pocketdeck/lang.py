@@ -30,6 +30,8 @@ EN: dict[str, str] = {
     "◁ Quay lại": "◁ Back",
     "○ Home": "○ Home",
     "□ Đa nhiệm": "□ Recents",
+    "Cùng Wi-Fi: {}": "Same Wi-Fi: {}",
+    "Ở xa: {}": "Away: {}",
     # Context menu
     "Điện thoại": "Phone",
     "Cửa sổ": "Window",

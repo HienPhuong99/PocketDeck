@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from ..adb.manager import AdbDevice, AdbManager
 from ..config import Settings, format_partner_id
-from ..discovery import DiscoveredPeer, LanDiscovery, local_ipv4_addresses
+from ..discovery import DiscoveredPeer, LanDiscovery, is_vpn_address, local_ipv4_addresses
 from ..lang import t
 from .setup_wizard import SetupWizardDialog
 from .theme import APP_QSS
@@ -191,16 +191,18 @@ class ConnectDialog(QDialog):
     def _update_lan_label(self) -> None:
         ips = local_ipv4_addresses()
         port = self._host_port_fn() or int(self.settings["port"])
-        if ips:
-            joined = ", ".join(f"{ip}:{port}" for ip in ips[:2])
-            self.lbl_lan_ip.setText(f"Địa chỉ LAN trực tiếp: {joined}")
-        else:
-            self.lbl_lan_ip.setText(f"Cổng lắng nghe DeckLink: TCP {port}")
+        lan = [f"{ip}:{port}" for ip in ips if not is_vpn_address(ip)]
+        away = [f"{ip}:{port}" for ip in ips if is_vpn_address(ip)]
+        lines = [t("Cùng Wi-Fi: {}").format(", ".join(lan[:2]) or "—")]
+        lines += [t("Ở xa: {}").format(ip) for ip in away[:1]]
+        self.lbl_lan_ip.setText("\n".join(lines))
 
     def _copy_my_credentials(self) -> None:
         cb = QGuiApplication.clipboard()
         if cb is not None:
-            cb.setText(f"ID: {self.settings.formatted_id} | Mật khẩu: {self.settings.active_password()}")
+            cb.setText(
+                f"ID: {self.settings.formatted_id} | Mật khẩu: {self.settings.active_password()}\n{self.lbl_lan_ip.text()}"
+            )
 
     def _refresh_password(self) -> None:
         new_pw = self.settings.refresh_password()

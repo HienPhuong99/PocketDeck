@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import com.pocketdeck.android.services.DiscoveredPeer
 import com.pocketdeck.android.services.RemoteControlService
 import com.pocketdeck.android.services.ScreenShareService
+import com.pocketdeck.android.services.isVpnAddress
 import com.pocketdeck.android.state.PocketDeckEngine
 
 @Composable
@@ -93,7 +94,8 @@ fun ConnectTab(
     var partnerPassword by rememberSaveable { mutableStateOf("") }
     var showQrDialog by remember { mutableStateOf(false) }
 
-    val primaryIp = settings.lanIps.firstOrNull() ?: "Chưa kết nối Wi-Fi"
+    val primaryIp = settings.lanIps.firstOrNull { !isVpnAddress(it) } ?: "chưa có"
+    val vpnIp = settings.lanIps.firstOrNull { isVpnAddress(it) }
 
     Column(
         modifier = Modifier
@@ -105,26 +107,25 @@ fun ConnectTab(
         // Active Connection Banner
         if (conn.connected) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF064E3B)),
-                border = BorderStroke(1.dp, EmeraldOk),
+                colors = CardDefaults.cardColors(containerColor = CardWhite),
+                border = BorderStroke(1.dp, Clay),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldOk)
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Clay)
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (conn.isInbound) "Đối tác đang kết nối: ${conn.peerName}"
-                                else "Đang kết nối tới: ${conn.peerName}",
+                                text = if (conn.isInbound) "${conn.peerName} đang kết nối tới máy này"
+                                else "Đang kết nối tới ${conn.peerName}",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
                             )
                             Text(
-                                text = "IP: ${conn.remoteIp}  •  Mã hoá AES-256-GCM",
+                                text = "${conn.remoteIp}, đã mã hoá",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFA7F3D0),
+                                color = InkSoft,
                             )
                         }
                     }
@@ -133,8 +134,7 @@ fun ConnectTab(
                             Button(
                                 onClick = onOpenRemoteViewer,
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldOk, contentColor = SlateBg),
-                            ) {
+                                                            ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Xem màn hình", fontWeight = FontWeight.Bold)
@@ -143,12 +143,10 @@ fun ConnectTab(
                         FilledTonalButton(onClick = onOpenFileTab, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Truyền File")
+                            Text("Truyền file")
                         }
                         OutlinedButton(
                             onClick = { PocketDeckEngine.disconnectActiveSession() },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
-                            border = BorderStroke(1.dp, Color(0xFFF87171)),
                         ) {
                             Icon(Icons.Rounded.LinkOff, contentDescription = "Ngắt kết nối", modifier = Modifier.size(18.dp))
                         }
@@ -159,8 +157,8 @@ fun ConnectTab(
 
         // UltraViewer ID & Password Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCardElevated),
-            border = BorderStroke(1.dp, SlateBorder),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, Line),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -171,27 +169,27 @@ fun ConnectTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "CHO PHÉP ĐIỀU KHIỂN & TRUYỀN FILE",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AccentSky,
+                        text = "Máy này",
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     Row {
                         IconButton(
                             onClick = { showQrDialog = true },
                             modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = "Mã QR kết nối", tint = TextPrimary)
+                            Icon(Icons.Rounded.QrCode2, contentDescription = "Mã QR kết nối", tint = Ink)
                         }
                         IconButton(
                             onClick = {
-                                val text = "ID: ${settings.formattedId} | Mật khẩu: ${settings.activePassword} | IP: $primaryIp:${settings.hostPort}"
+                                val text = "ID: ${settings.formattedId} | Mật khẩu: ${settings.activePassword} | IP: $primaryIp:${settings.hostPort}" +
+                                    (vpnIp?.let { " | Ở xa: $it:${settings.hostPort}" } ?: "")
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("PocketDeck ID", text))
                                 PocketDeckEngine.emitToast("Đã sao chép ID & Mật khẩu")
                             },
                             modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Sao chép ID", tint = TextPrimary)
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Sao chép ID", tint = Ink)
                         }
                     }
                 }
@@ -202,20 +200,20 @@ fun ConnectTab(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     Column {
-                        Text("ID của bạn", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("ID", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                         Text(
                             text = settings.formattedId,
                             style = TabularTextStyle.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                            color = TextPrimary,
+                            color = Ink,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Mật khẩu", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("Mật khẩu", style = MaterialTheme.typography.bodySmall, color = InkSoft)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = settings.activePassword,
                                 style = TabularTextStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                                color = Color(0xFFFDE047),
+                                color = Ink,
                             )
                             if (settings.fixedPassword.isBlank()) {
                                 IconButton(
@@ -225,7 +223,7 @@ fun ConnectTab(
                                     Icon(
                                         Icons.Rounded.Refresh,
                                         contentDescription = "Đổi mật khẩu phiên",
-                                        tint = TextSecondary,
+                                        tint = InkSoft,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -234,12 +232,12 @@ fun ConnectTab(
                     }
                 }
 
-                HorizontalDivider(color = SlateBorder)
+                HorizontalDivider(color = Line)
 
                 Text(
-                    text = "Wi-Fi: $primaryIp  •  Cổng ${settings.hostPort}  •  Tên: ${settings.deviceName}",
-                    style = TabularTextStyle.copy(fontSize = 12.sp),
-                    color = TextSecondary,
+                    text = "Cùng Wi-Fi: $primaryIp" + (vpnIp?.let { "\nỞ xa: $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft,
                 )
 
                 // Screen Share + Accessibility Controls
@@ -261,7 +259,6 @@ fun ConnectTab(
                         Button(
                             onClick = { PocketDeckEngine.stopScreenShareService() },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = Color.White),
                             shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.StopScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -273,9 +270,9 @@ fun ConnectTab(
 
                 val a11yEnabled = a11yInstance != null
                 Surface(
-                    color = if (a11yEnabled) Color(0xFF064E3B).copy(alpha = 0.45f) else Color(0xFF78350F).copy(alpha = 0.4f),
+                    color = Paper,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (a11yEnabled) EmeraldOk.copy(alpha = 0.5f) else AmberWarn.copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, if (a11yEnabled) Line else Clay),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
@@ -293,15 +290,15 @@ fun ConnectTab(
                         Icon(
                             Icons.Rounded.TouchApp,
                             contentDescription = null,
-                            tint = if (a11yEnabled) EmeraldOk else AmberWarn,
+                            tint = if (a11yEnabled) InkSoft else Clay,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (a11yEnabled) "Điều khiển cảm ứng từ xa: Đã bật"
-                            else "Bấm để bật quyền Trợ năng (cho phép PC chạm/vuốt)",
+                            text = if (a11yEnabled) "Máy tính chạm và gõ được trên máy này"
+                            else "Bấm để bật Trợ năng, cho máy tính chạm và gõ",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary,
+                            color = Ink,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -311,35 +308,33 @@ fun ConnectTab(
 
         // Connect to Partner Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            border = BorderStroke(1.dp, SlateBorder),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, Line),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "ĐIỀU KHIỂN HOẶC TRUYỀN FILE TỚI ĐỐI TÁC",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AccentSky,
+                    text = "Kết nối tới máy khác",
+                    style = MaterialTheme.typography.titleMedium,
                 )
 
                 OutlinedTextField(
                     value = partnerTarget,
                     onValueChange = { partnerTarget = it },
-                    label = { Text("ID Đối tác (9 số) hoặc IP:Cổng") },
-                    placeholder = { Text("VD: 482 910 374 hoặc 192.168.1.15") },
+                    label = { Text("ID 9 số hoặc địa chỉ IP") },
                     singleLine = true,
-                    textStyle = TabularTextStyle.copy(fontSize = 16.sp, color = TextPrimary),
+                    textStyle = TabularTextStyle.copy(fontSize = 16.sp, color = Ink),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 OutlinedTextField(
                     value = partnerPassword,
                     onValueChange = { partnerPassword = it },
-                    label = { Text("Mật khẩu phiên (6 chữ số)") },
+                    label = { Text("Mật khẩu") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    textStyle = TabularTextStyle.copy(fontSize = 16.sp, color = TextPrimary),
+                    textStyle = TabularTextStyle.copy(fontSize = 16.sp, color = Ink),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -376,7 +371,7 @@ fun ConnectTab(
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Truyền File", fontWeight = FontWeight.SemiBold)
+                        Text("Truyền file", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -384,8 +379,8 @@ fun ConnectTab(
 
         // Discovered LAN Peers Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            border = BorderStroke(1.dp, SlateBorder),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, Line),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -396,9 +391,8 @@ fun ConnectTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "THIẾT BỊ TRONG MẠNG WI-FI (${peers.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary,
+                        text = "Thiết bị cùng Wi-Fi",
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     TextButton(onClick = { PocketDeckEngine.discovery?.refreshPeers() }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -409,9 +403,9 @@ fun ConnectTab(
 
                 if (peers.isEmpty()) {
                     Text(
-                        text = "Mở PocketDeck trên máy tính Windows hoặc điện thoại Android khác cùng mạng Wi-Fi để tự động xuất hiện tại đây.",
+                        text = "Mở PocketDeck trên máy tính cùng Wi-Fi, máy đó sẽ hiện ở đây.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = InkSoft,
                     )
                 } else {
                     peers.forEach { peer ->
@@ -430,7 +424,7 @@ fun ConnectTab(
         val qrBmp = rememberQrBitmap(qrPayload, 512)
         AlertDialog(
             onDismissRequest = { showQrDialog = false },
-            title = { Text("Mã QR Kết nối Nhanh") },
+            title = { Text("Mã QR kết nối") },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -451,7 +445,7 @@ fun ConnectTab(
                     Text(
                         text = "ID: ${settings.formattedId}\nMật khẩu: ${settings.activePassword}\nĐịa chỉ: $primaryIp:${settings.hostPort}",
                         style = TabularTextStyle.copy(fontSize = 13.sp),
-                        color = TextPrimary,
+                        color = Ink,
                     )
                 }
             },
@@ -465,9 +459,9 @@ fun ConnectTab(
 @Composable
 private fun PeerRow(peer: DiscoveredPeer, onSelect: () -> Unit) {
     Surface(
-        color = SlateCardElevated,
+        color = CardWhite,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, SlateBorder),
+        border = BorderStroke(1.dp, Line),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect),
@@ -480,13 +474,13 @@ private fun PeerRow(peer: DiscoveredPeer, onSelect: () -> Unit) {
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(PrimaryBlue.copy(alpha = 0.2f)),
+                    .background(Paper),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (peer.platform.contains("win", ignoreCase = true)) Icons.Rounded.Computer else Icons.Rounded.Smartphone,
                     contentDescription = null,
-                    tint = AccentSky,
+                    tint = Ink,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -496,7 +490,7 @@ private fun PeerRow(peer: DiscoveredPeer, onSelect: () -> Unit) {
                 Text(
                     text = "ID: ${peer.formattedId}  •  ${peer.host}:${peer.port}",
                     style = TabularTextStyle.copy(fontSize = 12.sp),
-                    color = TextSecondary,
+                    color = InkSoft,
                 )
             }
         }
