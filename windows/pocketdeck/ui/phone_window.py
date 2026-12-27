@@ -30,8 +30,9 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
-from .. import APP_NAME
+from .. import APP_NAME, lang
 from ..adb.adb_fs import AdbFileSystem, AdbTransferEngine
+from ..adb.apps import launch_app, list_launchable_apps, open_url
 from ..adb.manager import AdbManager
 from ..adb.stream import (
     AMOTION_EVENT_ACTION_DOWN,
@@ -42,14 +43,21 @@ from ..adb.stream import (
 )
 from ..config import Settings, default_media_dirs
 from ..discovery import LanDiscovery, UDP_DISCOVERY_PORT
+from ..lang import t
 from ..media.audio import AudioPlayer, MultiCodecAudioReceiver
 from ..media.record import Recorder
 from ..media.video import VideoDecoder, save_frame_png
 from ..protocol.file_transfer import LocalFileSystem, TransferProgress
 from ..protocol.framing import AUDIO_CODEC_PCM16, VIDEO_KIND_CONFIG, AuthenticationError
 from ..protocol.session import DeckLinkHostServer, DeckLinkSession, PeerInfo, SessionCallbacks, connect_decklink
+from ..remote_pc import PcRemoteController
+from .app_launcher import AppLauncherDialog
 from .connect_panel import ConnectDialog
+from .extra_display import ExtraDisplayWindow, VirtualDisplayDialog
 from .file_window import FileTransferWindow
+from .notifications import PhoneNotificationCenter
+from .pc_control_banner import PcControlBanner, ask_pc_control_consent
+from .photos_window import PhotosDialog
 from .settings_dialog import SettingsDialog
 from .setup_wizard import SetupWizardDialog
 from .theme import APP_QSS, format_bytes, make_app_icon
@@ -140,6 +148,9 @@ class _FrameBridge(QObject):
     transfer_progress = Signal(object)
     chat_received = Signal(str, str)
     clipboard_received = Signal(str)
+    notification_received = Signal(object)
+    pc_control_requested = Signal(object)
+    pc_control_stopped = Signal()
     _notify_frame = Signal()
 
     def __init__(self) -> None:
@@ -191,6 +202,7 @@ class AsyncBackend:
         self.active_label: str = ""
         self.decklink_session: DeckLinkSession | None = None
         self.scrcpy_session: ScrcpySession | None = None
+        self.pc_remote = PcRemoteController()
         self.adb_serial: str = ""
         self.adb_fs: AdbFileSystem | None = None
         self.adb_xfer: AdbTransferEngine | None = None
@@ -227,6 +239,7 @@ class AsyncBackend:
             host="127.0.0.1" if self.settings.local_mode else "0.0.0.0",
             port=int(self.settings["port"]),
             platform="windows",
+            screen_size_provider=self.pc_remote.primary_screen_size,
             session_factory=self._make_session_callbacks,
             on_session_started=self._on_inbound_session,
             download_dir=str(self.settings["download_dir"]),
@@ -277,6 +290,17 @@ class AsyncBackend:
             if text and text != self._ignore_clip_echo and _is_shown():
                 self.bridge.clipboard_received.emit(text)
 
+        def _on_notif(msg: dict[str, Any]) -> None:
+            if isinstance(msg, dict) and _is_shown():
+                self.bridge.notification_received.emit(msg)
+
+        def _on_control(msg: dict[str, Any]) -> None:
+            if not bool(self.settings.get("allow_pc_control", False)):
+                return
+            sess = self.pc_remote.active_session
+            if sess is not None and sess.callbacks is cbs:
+                self.pc_remote.handle_control(sess, msg)
+
         def _on_prog(prog: TransferProgress) -> None:
             self.bridge.transfer_progress.emit(prog)
             if prog.status == "completed":
@@ -284,6 +308,9 @@ class AsyncBackend:
                 self.bridge.hint.emit(f"✓ {arrow}: {prog.filename} ({format_bytes(prog.total_bytes)})")
 
         def _on_disc(reason: str) -> None:
+            if self.pc_remote.active_session is not None and self.pc_remote.active_session.callbacks is cbs:
+                self.pc_remote.stop(send_bye=False)
+                self.bridge.pc_control_stopped.emit()
             if self.decklink_session is not None and self.decklink_session.is_closed:
                 self.decklink_session = None
                 if self.active_mode == "decklink":
@@ -298,8 +325,10 @@ class AsyncBackend:
         cbs = SessionCallbacks(
             on_video=_on_video,
             on_audio=_on_audio,
+            on_control=_on_control,
             on_chat=_on_chat,
             on_clipboard=_on_clip,
+            on_notification=_on_notif,
             on_transfer_progress=_on_prog,
             on_disconnected=_on_disc,
         )
@@ -331,6 +360,8 @@ class AsyncBackend:
                 False,
             )
             self.bridge.hint.emit(f"Đã kết nối từ {self.active_label}")
+            if bool(self.settings.get("allow_pc_control", False)):
+                self.bridge.pc_control_requested.emit(session)
 
     async def disconnect_active(self) -> None:
         self._redial = None
@@ -566,6 +597,7 @@ class PhoneWindow(QWidget):
     ):
         super().__init__()
         self.settings = settings
+        lang.use(str(settings.get("language", "vi")))
         self.grab_dir = grab_dir
         self._grabbed_standby = False
         self._grabbed_live = False
@@ -616,6 +648,10 @@ class PhoneWindow(QWidget):
         self._quitting = False
         self.recorder: Recorder | None = None
         self.tray: QSystemTrayIcon | None = None
+        self.notifications = PhoneNotificationCenter()
+        self._extra_windows: list[ExtraDisplayWindow] = []
+        self._pc_banner: PcControlBanner | None = None
+        self._pc_consent_fn: Callable[[QWidget | None, str, str, str], bool] = ask_pc_control_consent
 
         # Signals
         self.bridge.frame_ready.connect(self._on_video_frame)
@@ -625,6 +661,9 @@ class PhoneWindow(QWidget):
         self.bridge.transfer_progress.connect(self._on_transfer_progress)
         self.bridge.chat_received.connect(self._on_chat_received)
         self.bridge.clipboard_received.connect(self._on_remote_clipboard)
+        self.bridge.notification_received.connect(self._on_phone_notification)
+        self.bridge.pc_control_requested.connect(self._on_pc_control_requested)
+        self.bridge.pc_control_stopped.connect(self._close_pc_banner)
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
@@ -802,9 +841,9 @@ class PhoneWindow(QWidget):
         p.setFont(_ui_font(12, bold=False))
         p.setPen(QColor("#94a3b8"))
         subtitle = (
-            f"Đang kết nối: {self.backend.active_label}"
+            t("Đang kết nối: {}").format(self.backend.active_label)
             if self.backend.active_mode
-            else "Chiếu màn hình • Điều khiển • Truyền File"
+            else t("Chiếu màn hình • Điều khiển • Truyền File")
         )
         p.drawText(QRectF(sr.left() + pad, y, sr.width() - 2 * pad, 22), Qt.AlignmentFlag.AlignCenter, subtitle)
         y += 34
@@ -821,7 +860,11 @@ class PhoneWindow(QWidget):
 
         p.setFont(_ui_font(11, bold=True))
         p.setPen(QColor("#93c5fd"))
-        p.drawText(QRectF(card_r.left() + 14, card_r.top() + 10, card_r.width() - 28, 18), Qt.AlignmentFlag.AlignLeft, "ID CỦA MÁY NÀY (BẤM ĐỂ SAO CHÉP)")
+        p.drawText(
+            QRectF(card_r.left() + 14, card_r.top() + 10, card_r.width() - 28, 18),
+            Qt.AlignmentFlag.AlignLeft,
+            t("ID CỦA MÁY NÀY (BẤM ĐỂ SAO CHÉP)"),
+        )
 
         p.setFont(_mono_font(21, bold=True))
         p.setPen(QColor("#f8fafc"))
@@ -836,9 +879,9 @@ class PhoneWindow(QWidget):
         p.drawText(
             QRectF(card_r.left() + 14, card_r.top() + 68, card_r.width() - 28, 18),
             Qt.AlignmentFlag.AlignLeft,
-            f"Mật khẩu phiên:  {self.settings.active_password()}   •   Cổng {self.backend.host_port}",
+            t("Mật khẩu phiên:  {}   •   Cổng {}").format(self.settings.active_password(), self.backend.host_port),
         )
-        ips_txt = f"Chế độ: {'Sẵn sàng nhận kết nối' if not self.backend.active_mode else self.backend.active_label}"
+        ips_txt = t("Chế độ: {}").format(t("Sẵn sàng nhận kết nối") if not self.backend.active_mode else self.backend.active_label)
         p.drawText(
             QRectF(card_r.left() + 14, card_r.top() + 92, card_r.width() - 28, 18),
             Qt.AlignmentFlag.AlignLeft,
@@ -848,10 +891,10 @@ class PhoneWindow(QWidget):
 
         # Action Buttons inside screen
         btns = [
-            ("connect", "Kết nối Điện thoại (Ctrl+K)", "#2563eb", "#1d4ed8"),
-            ("files", "Truyền File 2 chiều (Ctrl+F)", "#1e293b", "#334155"),
-            ("wizard", "Hướng dẫn USB / Cài APK", "#1e293b", "#334155"),
-            ("settings", "Cài đặt Chất lượng & Bảo mật", "#1e293b", "#334155"),
+            ("connect", t("Kết nối Điện thoại (Ctrl+K)"), "#2563eb", "#1d4ed8"),
+            ("files", t("Truyền File 2 chiều (Ctrl+F)"), "#1e293b", "#334155"),
+            ("wizard", t("Hướng dẫn USB / Cài APK"), "#1e293b", "#334155"),
+            ("settings", t("Cài đặt Chất lượng & Bảo mật"), "#1e293b", "#334155"),
         ]
         btn_h = 40.0
         btn_font_px = max(11, min(13, int((sr.width() - 2 * pad) / 21)))
@@ -877,7 +920,7 @@ class PhoneWindow(QWidget):
         p.drawText(
             QRectF(cx - (sr.width() - 24) / 2, sr.bottom() - 34, sr.width() - 24, 22),
             Qt.AlignmentFlag.AlignCenter,
-            "Chuột phải mở Menu  •  Kéo thả file vào đây để gửi",
+            t("Chuột phải mở Menu  •  Kéo thả file vào đây để gửi"),
         )
 
     def _paint_top_bar(self, p: QPainter, pr: QRectF) -> None:
@@ -925,8 +968,8 @@ class PhoneWindow(QWidget):
             ("close", "✕", 24),
             ("min", "—", 24),
             ("menu", "≡", 24),
-            ("files", "Tệp ⇄", 48),
-            ("connect", "Kết nối", 54),
+            ("files", t("Tệp ⇄"), 48),
+            ("connect", t("Kết nối"), 54),
         ]
         cur_right = bar_r.right() - 6
         p.setFont(_ui_font(11, bold=True))
@@ -967,9 +1010,9 @@ class PhoneWindow(QWidget):
 
         third = nav_r.width() / 3.0
         items = [
-            ("back", "◁ Quay lại"),
-            ("home", "○ Home"),
-            ("recents", "□ Đa nhiệm"),
+            ("back", t("◁ Quay lại")),
+            ("home", t("○ Home")),
+            ("recents", t("□ Đa nhiệm")),
         ]
         p.setFont(_ui_font(11, bold=True))
         p.setPen(QColor("#cbd5e1"))
@@ -1040,6 +1083,8 @@ class PhoneWindow(QWidget):
         self.update()
 
     def _on_session_disconnected(self, _reason: str) -> None:
+        self._close_pc_banner()
+        self.backend.pc_remote.stop(send_bye=False)
         self._qimage = None
         self._frame_buf = None
         self.aspect = DEFAULT_ASPECT
@@ -1068,6 +1113,63 @@ class PhoneWindow(QWidget):
             cb.setText(text)
             self.show_hint("Đã đồng bộ Clipboard từ điện thoại")
 
+    def _on_phone_notification(self, msg: dict[str, Any]) -> None:
+        self.notifications.handle(
+            msg,
+            enabled=bool(self.settings.get("show_phone_notifications", False)),
+            tray=self.tray,
+            hint_cb=self.show_hint,
+        )
+
+    def _on_pc_control_requested(self, session: DeckLinkSession) -> None:
+        if not bool(self.settings.get("allow_pc_control", False)) or session.is_closed:
+            return
+        allowed = self._pc_consent_fn(
+            self,
+            session.peer.device_name,
+            session.peer.device_id,
+            session.peer.remote_ip,
+        )
+        if not allowed or session.is_closed or not bool(self.settings.get("allow_pc_control", False)):
+            self.show_hint(t("Đã từ chối yêu cầu điều khiển PC"))
+            return
+        self._close_pc_banner()
+        self.backend.pc_remote.approve_and_start(
+            session=session,
+            loop=self.backend.loop,
+            max_height=int(self.settings.get("height", 1080)),
+            fps=min(30, int(self.settings.get("fps", 20))),
+            bitrate_bps=int(self.settings.get("bitrate_mbps", 4)) * 1_000_000,
+        )
+        banner = PcControlBanner(
+            peer_name=session.peer.device_name or session.peer.remote_ip,
+            on_stop=self.stop_pc_remote_control,
+        )
+        self._pc_banner = banner
+        banner.show()
+
+    def _close_pc_banner(self) -> None:
+        banner, self._pc_banner = self._pc_banner, None
+        if banner is not None:
+            banner._notified = True
+            banner.close()
+
+    def stop_pc_remote_control(self) -> None:
+        self._close_pc_banner()
+        self.backend.pc_remote.stop(send_bye=True, loop=self.backend.loop)
+        self.show_hint(t("Đã ngắt điều khiển PC từ xa"))
+
+    def _toggle_allow_pc_control(self, checked: bool) -> None:
+        self.settings["allow_pc_control"] = bool(checked)
+        self.settings.save()
+        if not checked:
+            self.stop_pc_remote_control()
+        self.show_hint(
+            t("Đã bật cho phép điều khiển PC (luôn hỏi trước mỗi kết nối)")
+            if checked
+            else t("Đã tắt cho phép điều khiển PC")
+        )
+
     def _on_periodic_tick(self) -> None:
         if self.recorder is not None or self.show_stats or (time.monotonic() < self._hint_until):
             self.update()
@@ -1078,6 +1180,141 @@ class PhoneWindow(QWidget):
         self.update()
 
     # ------------------------------------------------------------------ Dialogs & Features
+    def _resolve_adb_serial(self) -> str:
+        # Never target a different ADB phone when mirroring over DeckLink, and never guess among multiple ADB devices.
+        if self.backend.active_mode == "decklink":
+            return ""
+        if self.backend.adb_serial:
+            return self.backend.adb_serial
+        if not self.backend.active_mode and self.backend.adb.available:
+            ready = [dev.serial for dev in self.backend.adb.list_devices() if dev.state == "device"]
+            if len(ready) == 1:
+                return ready[0]
+        return ""
+
+    def open_app_launcher(self) -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối ADB (cáp USB hoặc ADB Wi-Fi) để mở ứng dụng / link")
+            return
+
+        def _on_open(kind: str, target: str, activity: str) -> None:
+            if kind == "open_url":
+                async def _do_url() -> None:
+                    try:
+                        opened = await asyncio.to_thread(open_url, self.backend.adb, serial, target)
+                        self.bridge.hint.emit(f"Đã mở link: {opened[:48]}")
+                    except Exception as exc:
+                        self.bridge.hint.emit(f"Không mở được link: {exc}")
+
+                self.backend.submit(_do_url())
+            elif kind == "launch":
+                async def _do_app() -> None:
+                    try:
+                        await asyncio.to_thread(launch_app, self.backend.adb, serial, target, activity)
+                        self.settings.add_recent_app(target)
+                        self.bridge.hint.emit(f"Đã mở ứng dụng: {target}")
+                    except Exception as exc:
+                        self.bridge.hint.emit(f"Không mở được ứng dụng: {exc}")
+
+                self.backend.submit(_do_app())
+
+        dlg = AppLauncherDialog(
+            parent=self,
+            load_apps_fn=lambda: list_launchable_apps(self.backend.adb, serial),
+            on_open=_on_open,
+            recent=self.settings.get("recent_apps") or (),
+        )
+        dlg.exec()
+
+    def open_photos_dialog(self) -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối điện thoại qua cáp USB / ADB để chép ảnh")
+            return
+        raw_dir = str(self.settings.get("photos_dir") or "").strip()
+        dest_folder = Path(raw_dir) if raw_dir else (default_media_dirs()[0] / "Camera")
+        index_path = self.settings.data_dir / "copied_photos.json"
+
+        def _on_folder_changed(new_dir: Path) -> None:
+            self.settings["photos_dir"] = str(new_dir)
+            self.settings.save()
+
+        def _on_saved(folder: Path, count: int) -> None:
+            self.show_hint(f"Đã chép {count} ảnh/video mới vào {folder.name}")
+
+        dlg = PhotosDialog(
+            parent=self,
+            adb=self.backend.adb,
+            serial=serial,
+            dest_folder=dest_folder,
+            index_path=index_path,
+            on_folder_changed=_on_folder_changed,
+            on_saved=_on_saved,
+        )
+        dlg.exec()
+
+    def _track_extra_window(self, win: ExtraDisplayWindow) -> None:
+        self._extra_windows = [w for w in self._extra_windows if w is not win]
+        self._extra_windows.append(win)
+        win.destroyed.connect(lambda *_args, w=win: self._extra_windows.remove(w) if w in self._extra_windows else None)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    def open_virtual_display_dialog(self) -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối điện thoại qua ADB để mở màn hình phụ")
+            return
+        if not (self.backend.adb.scrcpy_server_path and self.backend.adb.scrcpy_server_path.is_file()):
+            self.show_hint("Không tìm thấy scrcpy-server để tạo màn hình phụ")
+            return
+
+        def _launch(package: str, label: str, spec: str) -> None:
+            win = ExtraDisplayWindow(
+                adb=self.backend.adb,
+                serial=serial,
+                submit_coro=self.backend.submit,
+                mode="virtual_display",
+                title=f"PocketDeck — {label}",
+                display_spec=spec,
+                start_app=package,
+                max_size=max(int(self.settings["width"]), int(self.settings["height"])),
+                max_fps=min(60, int(self.settings["fps"])),
+                bitrate_bps=int(self.settings["bitrate_mbps"]) * 1_000_000,
+            )
+            self._track_extra_window(win)
+
+        dlg = VirtualDisplayDialog(
+            parent=self,
+            load_apps_fn=lambda: list_launchable_apps(self.backend.adb, serial),
+            on_launch=_launch,
+        )
+        dlg.exec()
+
+    def open_camera_window(self, facing: str = "back") -> None:
+        serial = self._resolve_adb_serial()
+        if not serial:
+            self.show_hint("Cần kết nối điện thoại qua ADB (Android 12+) để xem máy ảnh")
+            return
+        if not (self.backend.adb.scrcpy_server_path and self.backend.adb.scrcpy_server_path.is_file()):
+            self.show_hint("Không tìm thấy scrcpy-server để mở máy ảnh")
+            return
+        label = "Camera trước" if facing == "front" else "Camera sau"
+        win = ExtraDisplayWindow(
+            adb=self.backend.adb,
+            serial=serial,
+            submit_coro=self.backend.submit,
+            mode="camera",
+            title=f"PocketDeck — {label}",
+            camera_facing=facing,
+            max_size=1280,
+            max_fps=30,
+            bitrate_bps=4_000_000,
+        )
+        self._track_extra_window(win)
+
     def open_connect_dialog(self, prefer_files: bool = False) -> None:
         dlg = ConnectDialog(
             settings=self.settings,
@@ -1164,6 +1401,9 @@ class PhoneWindow(QWidget):
     def open_settings_dialog(self) -> None:
         dlg = SettingsDialog(self.settings, parent=self)
         if dlg.exec():
+            lang.use(str(self.settings.get("language", "vi")))
+            if self.tray is not None:
+                self.tray.setContextMenu(self._build_menu())
             self.backend.discovery.update_info(device_name=str(self.settings["name"]))
             self._resize_to_phone_height(self.phone_height)
             self.update()
@@ -1400,6 +1640,9 @@ class PhoneWindow(QWidget):
             if key == Qt.Key.Key_K:
                 self.open_connect_dialog()
                 return
+            if key == Qt.Key.Key_O:
+                self.open_app_launcher()
+                return
             if key == Qt.Key.Key_S:
                 self.save_screenshot(to_clipboard_only=shift)
                 return
@@ -1488,82 +1731,114 @@ class PhoneWindow(QWidget):
         menu = QMenu(parent_widget or self)
         menu.setStyleSheet(APP_QSS)
 
-        act_conn = QAction("🔌 Kết nối Điện thoại / Đối tác... (Ctrl+K)", menu)
+        act_conn = QAction(t("🔌 Kết nối Điện thoại / Đối tác... (Ctrl+K)"), menu)
         act_conn.triggered.connect(self.open_connect_dialog)
         menu.addAction(act_conn)
 
-        act_files = QAction("📂 Truyền File 2 chiều & Chat kiểu UltraViewer (Ctrl+F)", menu)
+        act_files = QAction(t("📂 Truyền File 2 chiều & Chat kiểu UltraViewer (Ctrl+F)"), menu)
         act_files.triggered.connect(self.open_file_transfer_window)
         menu.addAction(act_files)
 
+        act_apps = QAction(t("🚀 Mở ứng dụng / link... (Ctrl+O)"), menu)
+        act_apps.triggered.connect(self.open_app_launcher)
+        menu.addAction(act_apps)
+
+        act_photos = QAction(t("🖼️ Chép ảnh & video mới (ADB)..."), menu)
+        act_photos.triggered.connect(self.open_photos_dialog)
+        menu.addAction(act_photos)
+
+        act_vd = QAction(t("🖥️ Mở ứng dụng trong màn hình phụ (ADB)..."), menu)
+        act_vd.triggered.connect(self.open_virtual_display_dialog)
+        menu.addAction(act_vd)
+
+        cam_menu = menu.addMenu(t("📷 Xem máy ảnh điện thoại (Android 12+)"))
+        act_cam_back = QAction(t("Camera sau"), cam_menu)
+        act_cam_back.triggered.connect(lambda: self.open_camera_window("back"))
+        cam_menu.addAction(act_cam_back)
+        act_cam_front = QAction(t("Camera trước"), cam_menu)
+        act_cam_front.triggered.connect(lambda: self.open_camera_window("front"))
+        cam_menu.addAction(act_cam_front)
+
         if self.backend.active_mode:
-            act_disc = QAction(f"❌ Ngắt kết nối ({self.backend.active_label})", menu)
+            act_disc = QAction(t("❌ Ngắt kết nối ({})").format(self.backend.active_label), menu)
             act_disc.triggered.connect(lambda: self.backend.submit(self.backend.disconnect_active()))
             menu.addAction(act_disc)
 
         menu.addSeparator()
 
-        act_ctrl = QAction("🖱️ Bật điều khiển chuột & bàn phím", menu)
+        act_ctrl = QAction(t("🖱️ Bật điều khiển chuột & bàn phím"), menu)
         act_ctrl.setCheckable(True)
         act_ctrl.setChecked(self.control_enabled)
         act_ctrl.triggered.connect(lambda v: setattr(self, "control_enabled", bool(v)))
         menu.addAction(act_ctrl)
 
-        act_shot = QAction("📸 Chụp màn hình PNG (Ctrl+S)", menu)
+        act_shot = QAction(t("📸 Chụp màn hình PNG (Ctrl+S)"), menu)
         act_shot.triggered.connect(lambda: self.save_screenshot(False))
         menu.addAction(act_shot)
 
-        rec_lbl = "⏹️ Dừng quay màn hình MP4 (Ctrl+R)" if self.recorder else "🔴 Quay video màn hình MP4 (Ctrl+R)"
+        rec_lbl = t("⏹️ Dừng quay màn hình MP4 (Ctrl+R)") if self.recorder else t("🔴 Quay video màn hình MP4 (Ctrl+R)")
         act_rec = QAction(rec_lbl, menu)
         act_rec.triggered.connect(self.toggle_recording)
         menu.addAction(act_rec)
 
-        act_rot = QAction("🔄 Xoay màn hình điện thoại", menu)
+        act_rot = QAction(t("🔄 Xoay màn hình điện thoại"), menu)
         act_rot.triggered.connect(lambda: self.backend.send_nav("rotate"))
         menu.addAction(act_rot)
 
         if self.backend.active_mode:
-            for label, key in (("🔊 Tăng âm lượng (Ctrl+↑)", "volume_up"), ("🔉 Giảm âm lượng (Ctrl+↓)", "volume_down")):
+            for label, key in ((t("🔊 Tăng âm lượng (Ctrl+↑)"), "volume_up"), (t("🔉 Giảm âm lượng (Ctrl+↓)"), "volume_down")):
                 act_vol = QAction(label, menu)
                 act_vol.triggered.connect(lambda _c=False, k=key: self.backend.send_nav(k))
                 menu.addAction(act_vol)
         if self.backend.scrcpy_session is not None:
-            for label, on in (("🌙 Tắt màn hình điện thoại, vẫn chiếu", False), ("💡 Bật lại màn hình điện thoại", True)):
+            for label, on in ((t("🌙 Tắt màn hình điện thoại, vẫn chiếu"), False), (t("💡 Bật lại màn hình điện thoại"), True)):
                 act_scr = QAction(label, menu)
                 act_scr.triggered.connect(lambda _c=False, v=on: self.backend.set_phone_screen(v))
                 menu.addAction(act_scr)
 
         menu.addSeparator()
 
-        act_top = QAction("📌 Luôn nổi trên cùng (Always on Top)", menu)
+        act_top = QAction(t("📌 Luôn nổi trên cùng (Always on Top)"), menu)
         act_top.setCheckable(True)
         act_top.setChecked(bool(self.settings.get("always_on_top", False)))
         act_top.triggered.connect(self.toggle_always_on_top)
         menu.addAction(act_top)
 
-        act_stats = QAction("📊 Hiện thông số luồng H.264 (Ctrl+I)", menu)
+        act_stats = QAction(t("📊 Hiện thông số luồng H.264 (Ctrl+I)"), menu)
         act_stats.setCheckable(True)
         act_stats.setChecked(self.show_stats)
         act_stats.triggered.connect(lambda v: (setattr(self, "show_stats", bool(v)), self.update()))
         menu.addAction(act_stats)
 
-        op_menu = menu.addMenu("🌗 Độ trong suốt cửa sổ")
+        act_notif = QAction(t("🔔 Hiện thông báo điện thoại trên PC"), menu)
+        act_notif.setCheckable(True)
+        act_notif.setChecked(bool(self.settings.get("show_phone_notifications", False)))
+        act_notif.triggered.connect(self._toggle_phone_notifications)
+        menu.addAction(act_notif)
+
+        act_pc = QAction(t("🖥️ Cho phép điện thoại điều khiển PC này"), menu)
+        act_pc.setCheckable(True)
+        act_pc.setChecked(bool(self.settings.get("allow_pc_control", False)))
+        act_pc.triggered.connect(self._toggle_allow_pc_control)
+        menu.addAction(act_pc)
+
+        op_menu = menu.addMenu(t("🌗 Độ trong suốt cửa sổ"))
         for pct in (100, 90, 75, 50):
             val = pct / 100.0
             a = QAction(f"{pct}%", op_menu)
             a.triggered.connect(lambda _c=False, v=val: self._set_opacity(v))
             op_menu.addAction(a)
 
-        act_wiz = QAction("🛠️ Hướng dẫn USB / Cài PocketDeck.apk...", menu)
+        act_wiz = QAction(t("🛠️ Hướng dẫn USB / Cài PocketDeck.apk..."), menu)
         act_wiz.triggered.connect(self.open_wizard_dialog)
         menu.addAction(act_wiz)
 
-        act_set = QAction("⚙️ Cài đặt...", menu)
+        act_set = QAction(t("⚙️ Cài đặt..."), menu)
         act_set.triggered.connect(self.open_settings_dialog)
         menu.addAction(act_set)
 
         menu.addSeparator()
-        act_quit = QAction("Thoát PocketDeck", menu)
+        act_quit = QAction(t("Thoát PocketDeck"), menu)
         act_quit.triggered.connect(self._quit_app)
         menu.addAction(act_quit)
         return menu
@@ -1572,6 +1847,15 @@ class PhoneWindow(QWidget):
         self.settings["opacity"] = val
         self.settings.save()
         self.setWindowOpacity(val)
+
+    def _toggle_phone_notifications(self, checked: bool) -> None:
+        self.settings["show_phone_notifications"] = bool(checked)
+        self.settings.save()
+        self.show_hint(
+            "Đã bật hiện thông báo điện thoại (cần bật cả trong app Android)"
+            if checked
+            else "Đã tắt hiện thông báo điện thoại"
+        )
 
     def _show_context_menu(self, global_pos: QPoint) -> None:
         self._build_menu().exec(global_pos)
@@ -1592,6 +1876,11 @@ class PhoneWindow(QWidget):
 
     def _quit_app(self) -> None:
         self._quitting = True
+        self._close_pc_banner()
+        self.backend.pc_remote.stop(send_bye=False)
+        for extra in list(self._extra_windows):
+            extra.close()
+        self._extra_windows.clear()
         if self.tray is not None:
             self.tray.hide()
         self.close()

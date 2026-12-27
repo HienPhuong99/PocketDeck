@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..adb.manager import AdbDevice, AdbManager, find_bundled_apk
+from ..lang import t
 from .theme import APP_QSS
 
 
@@ -42,7 +43,7 @@ class SetupWizardDialog(QDialog):
         self._busy = False
         self._closed = False
 
-        self.setWindowTitle("Hướng dẫn Kết nối & Cài đặt Android")
+        self.setWindowTitle(t("Hướng dẫn Kết nối & Cài đặt Android"))
         self.setMinimumWidth(540)
         self.setStyleSheet(APP_QSS)
 
@@ -72,16 +73,16 @@ class SetupWizardDialog(QDialog):
             steps_layout.addWidget(lbl)
 
         action_row = QHBoxLayout()
-        self.btn_connect_now = QPushButton("Chiếu & Điều khiển ngay qua ADB")
+        self.btn_connect_now = QPushButton(t("Chiếu & Điều khiển ngay qua ADB"))
         self.btn_connect_now.setObjectName("PrimaryBtn")
         self.btn_connect_now.setEnabled(False)
         self.btn_connect_now.clicked.connect(self._connect_selected_adb)
 
-        self.btn_install_apk = QPushButton("Cài PocketDeck.apk sang điện thoại (1 chạm)")
+        self.btn_install_apk = QPushButton(t("Cài PocketDeck.apk sang điện thoại (1 chạm)"))
         self.btn_install_apk.setEnabled(False)
         self.btn_install_apk.clicked.connect(self._install_apk_to_phone)
 
-        self.btn_switch_wifi = QPushButton("Chuyển USB sang Không dây (TCP 5555)")
+        self.btn_switch_wifi = QPushButton(t("Chuyển USB sang Không dây (TCP 5555)"))
         self.btn_switch_wifi.setEnabled(False)
         self.btn_switch_wifi.clicked.connect(self._enable_wifi_adb)
 
@@ -92,7 +93,7 @@ class SetupWizardDialog(QDialog):
         root.addWidget(steps_box)
 
         # Wireless Debugging Pairing (Android 11+)
-        wifi_box = QGroupBox("Ghép đôi Gỡ lỗi Không dây (Android 11+ không cần cắm cáp)")
+        wifi_box = QGroupBox(t("Ghép đôi Gỡ lỗi Không dây (Android 11+ không cần cắm cáp)"))
         wifi_form = QFormLayout(wifi_box)
         self.pair_addr = QLineEdit()
         self.pair_addr.setPlaceholderText("Ví dụ: 192.168.1.25:39123 (IP & Cổng trong mục Pair device with pairing code)")
@@ -102,9 +103,9 @@ class SetupWizardDialog(QDialog):
         self.conn_addr.setPlaceholderText("IP & Cổng chính của Wireless Debugging (ví dụ: 192.168.1.25:41555)")
 
         pair_btns = QHBoxLayout()
-        btn_pair = QPushButton("1. Ghép đôi (Pair)")
+        btn_pair = QPushButton(t("1. Ghép đôi (Pair)"))
         btn_pair.clicked.connect(self._do_pair)
-        btn_conn = QPushButton("2. Kết nối Wi-Fi ADB")
+        btn_conn = QPushButton(t("2. Kết nối Wi-Fi ADB"))
         btn_conn.clicked.connect(self._do_wifi_connect)
         pair_btns.addWidget(btn_pair)
         pair_btns.addWidget(btn_conn)

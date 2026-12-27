@@ -33,6 +33,7 @@ object DeckLinkFraming {
     const val CH_FILE_DATA: Int = 0x06
     const val CH_CHAT: Int = 0x07
     const val CH_CLIPBOARD: Int = 0x08
+    const val CH_NOTIFICATION: Int = 0x09
 
     val DIR_CLIENT_TO_SERVER = byteArrayOf('C'.code.toByte(), '2'.code.toByte(), 'S'.code.toByte(), 0)
     val DIR_SERVER_TO_CLIENT = byteArrayOf('S'.code.toByte(), '2'.code.toByte(), 'C'.code.toByte(), 0)

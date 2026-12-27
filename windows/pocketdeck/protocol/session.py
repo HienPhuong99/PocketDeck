@@ -20,6 +20,7 @@ from .framing import (
     CH_CONTROL,
     CH_FILE_CTRL,
     CH_FILE_DATA,
+    CH_NOTIFICATION,
     CH_VIDEO,
     DIR_CLIENT_TO_SERVER,
     DIR_SERVER_TO_CLIENT,
@@ -63,6 +64,7 @@ class SessionCallbacks:
     on_control: Callable[[dict[str, Any]], None] | None = None
     on_chat: Callable[[dict[str, Any]], None] | None = None
     on_clipboard: Callable[[str], None] | None = None
+    on_notification: Callable[[dict[str, Any]], None] | None = None
     on_transfer_progress: Callable[[TransferProgress], None] | None = None
     on_disconnected: Callable[[str], None] | None = None
 
@@ -156,6 +158,9 @@ class DeckLinkSession:
     async def send_clipboard(self, text: str) -> None:
         await self.send_json(CH_CLIPBOARD, {"text": text})
 
+    async def send_notification(self, payload: dict[str, Any]) -> None:
+        await self.send_json(CH_NOTIFICATION, payload)
+
     async def _read_loop(self) -> None:
         reason = "closed"
         try:
@@ -203,6 +208,9 @@ class DeckLinkSession:
             if self.callbacks.on_clipboard is not None:
                 obj = unpack_json(body)
                 self.callbacks.on_clipboard(str(obj.get("text") or ""))
+        elif channel == CH_NOTIFICATION:
+            if self.callbacks.on_notification is not None:
+                self.callbacks.on_notification(unpack_json(body))
 
     async def close(self, reason: str = "closed") -> None:
         if self._closed:
@@ -270,7 +278,7 @@ async def connect_decklink(
             "client_nonce": client_nonce.hex(),
             "share": client_share.hex(),
             "proof": proof,
-            "requested": ["video", "audio", "control", "file_transfer", "chat", "clipboard"],
+            "requested": ["video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications"],
         }
         writer.write(pack_frame(CH_AUTH, 0, pack_json(auth_req)))
         await writer.drain()
@@ -420,7 +428,7 @@ class DeckLinkHostServer:
                 "platform": self.platform,
                 "server_nonce": server_nonce.hex(),
                 "share": server_share.hex(),
-                "capabilities": ["video", "audio", "control", "file_transfer", "chat", "clipboard"],
+                "capabilities": ["video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications"],
             }
             writer.write(pack_frame(CH_AUTH, 0, pack_json(hello)))
             await writer.drain()

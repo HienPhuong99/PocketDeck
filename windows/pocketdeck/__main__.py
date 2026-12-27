@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from . import APP_NAME, __version__
+from . import APP_NAME, __version__, lang
 from .config import Settings
 from .ui.phone_window import PhoneWindow
 from .ui.theme import make_app_icon
@@ -67,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(local_mode=bool(args.local))
     if args.port is not None:
         settings["port"] = int(args.port)
+    lang.use(str(settings.get("language", "vi")))
 
     _configure_logging(settings.data_dir / "pocketdeck.log", verbose=bool(args.verbose))
 

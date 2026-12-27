@@ -25,6 +25,7 @@ import com.pocketdeck.android.protocol.SessionCallbacks
 import com.pocketdeck.android.protocol.TransferProgress
 import com.pocketdeck.android.protocol.WebFilePortal
 import com.pocketdeck.android.services.DiscoveryManager
+import com.pocketdeck.android.services.NotificationForwarderService
 import com.pocketdeck.android.services.RemoteControlService
 import com.pocketdeck.android.services.ScreenShareService
 import com.pocketdeck.android.services.formatPartnerId
@@ -62,6 +63,7 @@ data class AppSettingsState(
     val bitrateMbps: Int = 4,
     val fps: Int = 60,
     val shareInternalAudio: Boolean = true,
+    val forwardNotifications: Boolean = false,
     val airPlayHevc: Boolean = false,
     val hostPort: Int = 7200,
     val lanIps: List<String> = emptyList(),
@@ -181,6 +183,7 @@ object PocketDeckEngine {
         val bitrate = prefs.getInt("bitrate_mbps", 4)
         val fps = prefs.getInt("fps", 60)
         val shareAudio = prefs.getBoolean("share_audio", true)
+        val forwardNotifs = prefs.getBoolean("forward_notifications", false)
         val airPlayHevc = prefs.getBoolean("airplay_hevc", false)
 
         val (identity, seedHex) = AirPlayServerIdentity.fromHexOrGenerate(prefs.getString("airplay_seed", null))
@@ -196,11 +199,16 @@ object PocketDeckEngine {
             bitrateMbps = bitrate,
             fps = fps,
             shareInternalAudio = shareAudio,
+            forwardNotifications = forwardNotifs,
             airPlayHevc = airPlayHevc,
             lanIps = localIpv4Addresses(),
         )
 
         startHostAndDiscovery()
+        NotificationForwarderService.enabled = forwardNotifs
+        NotificationForwarderService.onNotificationEvent = { payload ->
+            hostServer?.let { srv -> scope.launch { runCatching { srv.broadcastNotification(payload) } } }
+        }
         RemoteControlService.onCopied = { text ->
             activeSession?.let { sess -> scope.launch { runCatching { sess.sendClipboard(text) } } }
         }
@@ -286,6 +294,7 @@ object PocketDeckEngine {
         bitrateMbps: Int = _settings.value.bitrateMbps,
         fps: Int = _settings.value.fps,
         shareInternalAudio: Boolean = _settings.value.shareInternalAudio,
+        forwardNotifications: Boolean = _settings.value.forwardNotifications,
         airPlayHevc: Boolean = _settings.value.airPlayHevc,
     ) {
         val cleanName = deviceName.trim().ifEmpty { "Android PocketDeck" }
@@ -297,6 +306,7 @@ object PocketDeckEngine {
             .putInt("bitrate_mbps", bitrateMbps)
             .putInt("fps", fps)
             .putBoolean("share_audio", shareInternalAudio)
+            .putBoolean("forward_notifications", forwardNotifications)
             .putBoolean("airplay_hevc", airPlayHevc)
             .apply()
 
@@ -308,9 +318,11 @@ object PocketDeckEngine {
                 bitrateMbps = bitrateMbps,
                 fps = fps,
                 shareInternalAudio = shareInternalAudio,
+                forwardNotifications = forwardNotifications,
                 airPlayHevc = airPlayHevc,
             )
         }
+        NotificationForwarderService.enabled = forwardNotifications
         hostServer?.deviceName = cleanName
         discovery?.deviceName = cleanName
         discovery?.refreshPeers()
