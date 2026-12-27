@@ -262,7 +262,7 @@ class RemoteControlService : AccessibilityService() {
         runCatching {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("PocketDeck", text))
-            rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            (node ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
                 ?.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             if (node?.isPassword == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
         }
