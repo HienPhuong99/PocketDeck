@@ -248,8 +248,9 @@ class LanDiscovery:
                     self.broadcast_announce()
                     last_announce = time.monotonic()
                 continue
-            except OSError:
-                break
+            except OSError:  # one bad packet or a network change must not end discovery
+                self._stop_evt.wait(0.05)
+                continue
 
             try:
                 msg = json.loads(data.decode("utf-8"))

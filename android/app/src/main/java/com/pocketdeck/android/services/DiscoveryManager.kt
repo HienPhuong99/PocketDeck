@@ -313,7 +313,9 @@ class DiscoveryManager(
                     }
                     continue
                 } catch (_: Exception) {
-                    break
+                    // A passing network error must not end discovery; the loop ends when the socket is closed
+                    delay(50)
+                    continue
                 }
 
                 try {
