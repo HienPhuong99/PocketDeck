@@ -1,7 +1,6 @@
 package com.pocketdeck.android.protocol
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +40,7 @@ data class SessionCallbacks(
     val onControl: ((Map<String, Any?>) -> Unit)? = null,
     val onChat: ((Map<String, Any?>) -> Unit)? = null,
     val onClipboard: ((String) -> Unit)? = null,
+    val onNotification: ((Map<String, Any?>) -> Unit)? = null,
     val onTransferProgress: ((TransferProgress) -> Unit)? = null,
     val onFileSaved: ((File) -> Unit)? = null,
     val onDisconnected: ((String) -> Unit)? = null
@@ -60,6 +60,7 @@ class DeckLinkSession(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeMutex = Mutex()
+    private val controlOrder = Dispatchers.IO.limitedParallelism(1)
     private var sendSeq: Long = sendSeqStart and 0xFFFFFFFFL
     private var recvSeq: Long = recvSeqStart and 0xFFFFFFFFL
     private val closed = AtomicBoolean(false)
@@ -124,9 +125,9 @@ class DeckLinkSession(
         sendJson(DeckLinkFraming.CH_CONTROL, m)
     }
 
-    /** Sends without waiting, in the order of the calls: each one queues for [writeMutex] before this returns. */
+    /** Sends without waiting, in the order of the calls. Safe from the UI thread, where Android forbids network writes. */
     fun postControl(action: String, params: Map<String, Any?> = emptyMap()) {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { runCatching { sendControl(action, params) } }
+        scope.launch(controlOrder) { runCatching { sendControl(action, params) } }
     }
 
     suspend fun sendVideo(kind: Int, ptsUs: Long, width: Int, height: Int, h264AnnexB: ByteArray) {
@@ -158,6 +159,10 @@ class DeckLinkSession(
         sendJson(DeckLinkFraming.CH_CLIPBOARD, mapOf("text" to text))
     }
 
+    suspend fun sendNotification(payload: Map<String, Any?>) {
+        sendJson(DeckLinkFraming.CH_NOTIFICATION, payload)
+    }
+
     private suspend fun dispatch(channel: Int, body: ByteArray) {
         when (channel) {
             DeckLinkFraming.CH_VIDEO -> callbacks.onVideo?.invoke(DeckLinkFraming.unpackVideoPayload(body))
@@ -169,6 +174,9 @@ class DeckLinkSession(
             DeckLinkFraming.CH_CLIPBOARD -> {
                 val obj = DeckLinkFraming.unpackJson(body)
                 callbacks.onClipboard?.invoke(obj.strVal("text"))
+            }
+            DeckLinkFraming.CH_NOTIFICATION -> {
+                callbacks.onNotification?.invoke(DeckLinkFraming.unpackJson(body))
             }
         }
     }
@@ -235,7 +243,7 @@ object DeckLinkConnector {
                 "client_nonce" to DeckLinkFraming.toHex(clientNonce),
                 "share" to DeckLinkFraming.toHex(clientShare),
                 "proof" to proof,
-                "requested" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard")
+                "requested" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications")
             )
             output.write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 0L, DeckLinkFraming.packJson(authReq)))
             output.flush()
@@ -371,6 +379,13 @@ class DeckLinkHostServer(
         }
     }
 
+    suspend fun broadcastNotification(payload: Map<String, Any?>) {
+        val snapshot = synchronized(sessions) { sessions.toList() }
+        for (sess in snapshot) {
+            runCatching { sess.sendNotification(payload) }
+        }
+    }
+
     private fun handleClient(sock: Socket) {
         val remoteIp = sock.inetAddress?.hostAddress ?: "0.0.0.0"
         // Each handshake blocks a thread of Dispatchers.IO, which the whole app shares (64 threads)
@@ -400,7 +415,7 @@ class DeckLinkHostServer(
                 "platform" to platform,
                 "server_nonce" to DeckLinkFraming.toHex(serverNonce),
                 "share" to DeckLinkFraming.toHex(serverShare),
-                "capabilities" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard")
+                "capabilities" to listOf("video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications")
             )
             output.write(DeckLinkFraming.packFrame(DeckLinkFraming.CH_AUTH, 0L, DeckLinkFraming.packJson(hello)))
             output.flush()

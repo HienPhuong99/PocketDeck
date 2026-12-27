@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from .framing import (
     CH_CONTROL,
     CH_FILE_CTRL,
     CH_FILE_DATA,
+    CH_NOTIFICATION,
     CH_VIDEO,
     DIR_CLIENT_TO_SERVER,
     DIR_SERVER_TO_CLIENT,
@@ -62,8 +64,20 @@ class SessionCallbacks:
     on_control: Callable[[dict[str, Any]], None] | None = None
     on_chat: Callable[[dict[str, Any]], None] | None = None
     on_clipboard: Callable[[str], None] | None = None
+    on_notification: Callable[[dict[str, Any]], None] | None = None
     on_transfer_progress: Callable[[TransferProgress], None] | None = None
     on_disconnected: Callable[[str], None] | None = None
+
+
+def _notice_dead_link(writer: asyncio.StreamWriter) -> None:
+    """Ends a silent connection about 15 s after Wi-Fi is gone, instead of waiting on it forever."""
+    sock = writer.get_extra_info("socket")
+    if sock is None:
+        return
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 5)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 2)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5)
 
 
 class DeckLinkSession:
@@ -89,6 +103,7 @@ class DeckLinkSession:
         self.callbacks = callbacks or SessionCallbacks()
         self._write_lock = asyncio.Lock()
         self._closed = False
+        _notice_dead_link(writer)
         self._read_task: asyncio.Task[None] | None = None
 
         self.files = FileTransferManager(
@@ -143,6 +158,9 @@ class DeckLinkSession:
     async def send_clipboard(self, text: str) -> None:
         await self.send_json(CH_CLIPBOARD, {"text": text})
 
+    async def send_notification(self, payload: dict[str, Any]) -> None:
+        await self.send_json(CH_NOTIFICATION, payload)
+
     async def _read_loop(self) -> None:
         reason = "closed"
         try:
@@ -174,8 +192,11 @@ class DeckLinkSession:
                 codec, rate, ch, pts_us, data = unpack_audio_payload(body)
                 self.callbacks.on_audio(codec, rate, ch, pts_us, data)
         elif channel == CH_CONTROL:
-            if self.callbacks.on_control is not None:
-                self.callbacks.on_control(unpack_json(body))
+            msg = unpack_json(body)
+            if msg.get("action") == "bye":  # the partner hung up on purpose: do not call back
+                await self.close("peer_closed")
+            elif self.callbacks.on_control is not None:
+                self.callbacks.on_control(msg)
         elif channel == CH_FILE_CTRL:
             await self.files.handle_control(unpack_json(body))
         elif channel == CH_FILE_DATA:
@@ -187,6 +208,9 @@ class DeckLinkSession:
             if self.callbacks.on_clipboard is not None:
                 obj = unpack_json(body)
                 self.callbacks.on_clipboard(str(obj.get("text") or ""))
+        elif channel == CH_NOTIFICATION:
+            if self.callbacks.on_notification is not None:
+                self.callbacks.on_notification(unpack_json(body))
 
     async def close(self, reason: str = "closed") -> None:
         if self._closed:
@@ -254,7 +278,7 @@ async def connect_decklink(
             "client_nonce": client_nonce.hex(),
             "share": client_share.hex(),
             "proof": proof,
-            "requested": ["video", "audio", "control", "file_transfer", "chat", "clipboard"],
+            "requested": ["video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications"],
         }
         writer.write(pack_frame(CH_AUTH, 0, pack_json(auth_req)))
         await writer.drain()
@@ -404,7 +428,7 @@ class DeckLinkHostServer:
                 "platform": self.platform,
                 "server_nonce": server_nonce.hex(),
                 "share": server_share.hex(),
-                "capabilities": ["video", "audio", "control", "file_transfer", "chat", "clipboard"],
+                "capabilities": ["video", "audio", "control", "file_transfer", "chat", "clipboard", "notifications"],
             }
             writer.write(pack_frame(CH_AUTH, 0, pack_json(hello)))
             await writer.drain()

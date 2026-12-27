@@ -231,4 +231,22 @@ class TransferSafetyTest {
             assertEquals(second, moveKeepingBoth(tmp.newFile().apply { writeText("new") }, File(dir, name)).name)
         }
     }
+
+    @Test
+    fun controlsAreNeverWrittenOnTheCallersThread() {
+        // Android throws NetworkOnMainThreadException when the UI thread writes to a socket.
+        val writer = java.util.concurrent.CompletableFuture<Thread>()
+        val out = object : java.io.OutputStream() {
+            override fun write(b: Int) { writer.complete(Thread.currentThread()) }
+        }
+        val session = DeckLinkSession(
+            java.net.Socket(), java.io.DataInputStream(java.io.ByteArrayInputStream(ByteArray(0))),
+            java.io.BufferedOutputStream(out),
+            SessionCipher(ByteArray(32), DeckLinkFraming.DIR_CLIENT_TO_SERVER, DeckLinkFraming.DIR_SERVER_TO_CLIENT),
+            1L, 2L, PeerInfo("1", "PC", "windows", "127.0.0.1"),
+            downloadDir = java.io.File(System.getProperty("java.io.tmpdir")!!),
+        )
+        session.postControl("touch_down", mapOf("nx" to 0.5))
+        org.junit.Assert.assertNotSame(Thread.currentThread(), writer.get(5, java.util.concurrent.TimeUnit.SECONDS))
+    }
 }

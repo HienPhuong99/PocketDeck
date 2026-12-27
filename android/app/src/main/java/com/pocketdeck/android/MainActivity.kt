@@ -223,6 +223,12 @@ class MainActivity : ComponentActivity() {
         ) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && // newer versions: "all files" in the file tab
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
         if (needed.isNotEmpty()) {
             permissionsLauncher.launch(needed.toTypedArray())
         } else {

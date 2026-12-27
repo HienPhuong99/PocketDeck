@@ -651,6 +651,9 @@ class FileTransferEngine(
                 destBase.mkdirs()
                 val finalFile = PathSafety.safeResolveUnder(destBase, relPath)
                 finalFile.parentFile?.mkdirs()
+                if (finalFile.parentFile?.canWrite() != true) {
+                    throw IllegalStateException("Chưa ghi được vào ${destBase.path}. Hãy cấp quyền lưu tệp cho PocketDeck trên điện thoại")
+                }
                 val partFile = File(finalFile.parentFile, finalFile.name + PART_SUFFIX)
 
                 var resumeOffset = 0L

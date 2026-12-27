@@ -57,13 +57,14 @@ Cụ thể cấu trúc `>2sBBHI` (10 byte) hoặc chuẩn **12 byte** `>2sBBII`:
 | Mã | Tên kênh | Định dạng Payload (trước khi bọc AES-GCM) | Mô tả |
 |---|---|---|---|
 | `0x01` | `CH_AUTH` | UTF-8 JSON | Bắt tay phiên bản, trao đổi `nonce` 32-byte, trao đổi khoá CPace theo mật khẩu, xác nhận bằng HMAC-SHA256 + thông tin thiết bị. |
-| `0x02` | `CH_CONTROL` | UTF-8 JSON | Sự kiện điều khiển: `tap`, `long_press`, `swipe`, `touch_down`, `touch_move`, `touch_up`, `scroll`, `key`, `text` (hỗ trợ đầy đủ Unicode Tiếng Việt), `global_action` (`back`, `home`, `recents`, `notifications`, `lock`), `quality_request`, `ping`/`pong`. |
+| `0x02` | `CH_CONTROL` | UTF-8 JSON | Sự kiện điều khiển: `tap`, `long_press`, `swipe`, `touch_down`, `touch_move`, `touch_up`, `scroll`, `key`, `text` (hỗ trợ đầy đủ Unicode Tiếng Việt), `global_action` (`back`, `home`, `recents`, `notifications`, `lock`), `quality_request`, `ping`/`pong`, `view_stop`/`view_start` (điện thoại đóng/mở lại màn hình xem PC: PC ngừng phát ngay, mở lại thì hỏi lại), `bye` (bên kia chủ động ngắt, đừng tự nối lại). |
 | `0x03` | `CH_VIDEO` | Binary (`uint8 kind` + `uint64 pts_us` + `uint16 width` + `uint16 height` + Annex-B H.264 bytes) | `kind=1`: SPS/PPS config + kích thước khung hình; `kind=0`: H.264 access unit độ trễ thấp. |
 | `0x04` | `CH_AUDIO` | Binary (`uint8 codec` + `uint32 sample_rate` + `uint8 channels` + `uint64 pts_us` + audio bytes) | `codec=1`: PCM S16LE; `codec=2`: Opus; `codec=3`: AAC. |
 | `0x05` | `CH_FILE_CTRL` | UTF-8 JSON | Điều khiển Truyền File kiểu UltraViewer: `fs_roots`, `fs_list`, `fs_mkdir`, `fs_delete`, `fs_rename`, `xfer_offer`, `xfer_accept` (kèm `resume_offset`), `xfer_complete` (kiểm tra `sha256`), `xfer_cancel`, `xfer_pause`, `xfer_error`. |
 | `0x06` | `CH_FILE_DATA` | Binary (`16-byte transfer_id_uuid` + `uint64 offset` + raw chunk bytes, mặc định 256 KiB/chunk) | Truyền dữ liệu file tốc độ cao, tách riêng khỏi JSON để đạt băng thông Wi-Fi tối đa và không tốn bộ nhớ Base64! |
 | `0x07` | `CH_CHAT` | UTF-8 JSON | Tin nhắn Chat trực tiếp (`{"id": "...", "sender": "...", "text": "...", "ts": 1700000000}`) giống cửa sổ Chat của UltraViewer. |
 | `0x08` | `CH_CLIPBOARD` | UTF-8 JSON | Đồng bộ Clipboard 2 chiều (`{"text": "..."}`). |
+| `0x09` | `CH_NOTIFICATION` | UTF-8 JSON | Thông báo từ điện thoại gửi sang PC (`{"op":"posted"|"removed","key":"...","package":"...","app_name":"...","title":"...","text":"...","ts":1730000000000}`). Mặc định tắt; chỉ gửi khi người dùng chủ động bật. |
 
 ---
 
