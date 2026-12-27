@@ -385,9 +385,8 @@ class RemoteControlService : AccessibilityService() {
             }
         }
         // Before Android 11 there is no Enter for a one-line field, and a line break would spoil its text.
-        // Compose fields do not say whether they take several lines, but they drop the break themselves.
-        val inCompose = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) != node
-        if (!node.isPassword && (node.isMultiLine || inCompose)) injectUnicodeText("\n")
+        // Compose fields never say that they take several lines, and one-line ones keep the break unseen: no Enter there.
+        if (!node.isPassword && node.isMultiLine) injectUnicodeText("\n")
     }
 
     companion object {

@@ -128,7 +128,7 @@ Mất kết nối giữa chừng thì PocketDeck tự nối lại trong khoảng
 
 Cắm cáp một lần, mở *Trợ lý Cài đặt* và chuyển sang Wi-Fi: từ đó rút cáp thì PocketDeck tự nối tiếp qua Wi-Fi, mở lại ứng dụng cũng vậy, cho tới khi điện thoại khởi động lại. Trong thời gian đó cổng ADB 5555 của điện thoại mở trong mạng Wi-Fi, chỉ máy tính bạn đã *Cho phép gỡ lỗi* mới dùng được.
 
-Trên Android 10 trở xuống, phím Enter gõ từ PC qua app chỉ xuống dòng được ở ô nhiều dòng; ở ô tìm kiếm hay ô mật khẩu hãy bấm nút trên màn hình.
+Trên Android 10 trở xuống, phím Enter gõ từ PC qua app chỉ xuống dòng được ở ô nhiều dòng, và không có tác dụng trong các ứng dụng viết bằng Jetpack Compose; những chỗ đó hãy bấm nút trên màn hình.
 
 ## Cho AI điều khiển điện thoại (MCP)
 
