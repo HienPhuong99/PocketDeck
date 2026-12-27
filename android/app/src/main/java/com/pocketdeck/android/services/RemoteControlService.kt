@@ -261,10 +261,15 @@ class RemoteControlService : AccessibilityService() {
         // Clipboard + ACTION_PASTE fallback for custom editors (e.g. WebViews / canvas inputs)
         runCatching {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val before = node?.let { shownText(it).length }
             cm.setPrimaryClip(ClipData.newPlainText("PocketDeck", text))
             (node ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
                 ?.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-            if (node?.isPassword == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
+            if (node?.isPassword == true) {
+                // Web pages read the clipboard some time later, so neither the next key nor the clean-up may come first
+                repeat(5) { await(node) { shownText(node).length != before } }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
+            }
         }
     }
 
