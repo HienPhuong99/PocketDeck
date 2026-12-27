@@ -513,6 +513,13 @@ object PocketDeckEngine {
         sess.postControl("key", mapOf("key" to keyName))
     }
 
+    /** Tells a PC that its screen is no longer (or again) on view here, so that it stops sending it. */
+    fun sendPcView(shown: Boolean) {
+        val sess = activeSession ?: return
+        if (sess.isClosed || _connection.value.peerPlatform != "windows") return
+        sess.postControl(if (shown) "view_start" else "view_stop")
+    }
+
     fun sendRemoteText(text: String) {
         val sess = activeSession ?: return
         if (text.isEmpty() || sess.isClosed) return

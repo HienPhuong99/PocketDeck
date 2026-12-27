@@ -187,6 +187,25 @@ def test_phone_window_pc_control_default_off_deny_allow_and_stop(tmp_path: Path)
         win.backend.submit(s3.send_control("touch_down", nx=0.5, ny=0.5)).result(timeout=5)
         assert _pump_until(lambda: len(injected) >= 2, timeout=4.0)
 
+        # The phone closes the viewer: video and control stop, the session stays; opening it asks again
+        win.backend.submit(s3.send_control("view_stop")).result(timeout=5)
+        assert _pump_until(lambda: win._pc_banner is None, timeout=5.0)
+        assert injected[-1]["flags"] == 0x0004 and not s3.is_closed
+        seen, asked = len(injected), len(prompts)
+        win.backend.submit(s3.send_control("touch_down", nx=0.5, ny=0.5)).result(timeout=5)
+        time.sleep(0.25)
+        app.processEvents()
+        frames = len(v3)
+        time.sleep(0.25)
+        app.processEvents()
+        assert len(v3) == frames and len(injected) == seen
+        win.backend.submit(s3.send_control("view_start")).result(timeout=5)
+        assert _pump_until(lambda: win._pc_banner is not None and len(prompts) == asked + 1, timeout=5.0)
+        win.backend.submit(s3.send_control("view_start")).result(timeout=5)  # no second question
+        win.backend.submit(s3.send_control("touch_down", nx=0.5, ny=0.5)).result(timeout=5)
+        assert _pump_until(lambda: len(injected) > seen, timeout=4.0)
+        assert len(prompts) == asked + 1
+
         # Click Stop Control button on banner -> disconnects and releases held mouse button
         win._pc_banner.stop_btn.click()
         assert _pump_until(lambda: win._pc_banner is None and s3.is_closed, timeout=5.0)

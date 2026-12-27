@@ -151,6 +151,7 @@ class _FrameBridge(QObject):
     notification_received = Signal(object)
     pc_control_requested = Signal(object)
     pc_control_stopped = Signal()
+    pc_view_changed = Signal(object, bool)  # session, on view
     _notify_frame = Signal()
 
     def __init__(self) -> None:
@@ -296,6 +297,10 @@ class AsyncBackend:
 
         def _on_control(msg: dict[str, Any]) -> None:
             if not bool(self.settings.get("allow_pc_control", False)):
+                return
+            if msg.get("action") in ("view_start", "view_stop"):
+                if _is_shown():
+                    self.bridge.pc_view_changed.emit(self.decklink_session, msg["action"] == "view_start")
                 return
             sess = self.pc_remote.active_session
             if sess is not None and sess.callbacks is cbs:
@@ -651,6 +656,7 @@ class PhoneWindow(QWidget):
         self.notifications = PhoneNotificationCenter()
         self._extra_windows: list[ExtraDisplayWindow] = []
         self._pc_banner: PcControlBanner | None = None
+        self._pc_view_closed: DeckLinkSession | None = None  # its phone closed the viewer
         self._pc_consent_fn: Callable[[QWidget | None, str, str, str], bool] = ask_pc_control_consent
 
         # Signals
@@ -664,6 +670,7 @@ class PhoneWindow(QWidget):
         self.bridge.notification_received.connect(self._on_phone_notification)
         self.bridge.pc_control_requested.connect(self._on_pc_control_requested)
         self.bridge.pc_control_stopped.connect(self._close_pc_banner)
+        self.bridge.pc_view_changed.connect(self._on_pc_view_changed)
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
@@ -1130,6 +1137,8 @@ class PhoneWindow(QWidget):
             session.peer.device_id,
             session.peer.remote_ip,
         )
+        if self._pc_view_closed is session:  # closed while the question was still open
+            return
         if not allowed or session.is_closed or not bool(self.settings.get("allow_pc_control", False)):
             self.show_hint(t("Đã từ chối yêu cầu điều khiển PC"))
             return
@@ -1147,6 +1156,17 @@ class PhoneWindow(QWidget):
         )
         self._pc_banner = banner
         banner.show()
+
+    def _on_pc_view_changed(self, session: DeckLinkSession, shown: bool) -> None:
+        """The viewer closed: stop at once but keep the session. Opened again: ask again."""
+        if not shown:
+            self._pc_view_closed = session
+            if self.backend.pc_remote.stop_if_session(session):
+                self._close_pc_banner()
+                self.show_hint(t("Đã ngắt điều khiển PC từ xa"))
+        elif self._pc_view_closed is session:  # only after a stop, so a refusal is not asked twice
+            self._pc_view_closed = None
+            self._on_pc_control_requested(session)
 
     def _close_pc_banner(self) -> None:
         banner, self._pc_banner = self._pc_banner, None

@@ -55,6 +55,7 @@ import com.pocketdeck.android.state.PocketDeckEngine
 class ViewerActivity : ComponentActivity() {
 
     private var inPipMode by mutableStateOf(false)
+    private var viewsPartner = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +63,8 @@ class ViewerActivity : ComponentActivity() {
         PocketDeckEngine.ensureInitialized(this)
 
         val mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_DECKLINK
+        viewsPartner = mode == MODE_DECKLINK
+        if (viewsPartner && savedInstanceState == null) PocketDeckEngine.sendPcView(true)
 
         setContent {
             PocketDeckTheme {
@@ -73,6 +76,22 @@ class ViewerActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    // onPause runs before a new viewer can open; onDestroy covers a dismissed PiP window.
+    override fun onPause() {
+        super.onPause()
+        if (isFinishing) endPcView()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) endPcView()
+        super.onDestroy()
+    }
+
+    private fun endPcView() {
+        if (viewsPartner) PocketDeckEngine.sendPcView(false)
+        viewsPartner = false
     }
 
     private fun enterPip(mode: String) {
