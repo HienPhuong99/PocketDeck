@@ -15,7 +15,7 @@ PocketDeck cung cấp **cả 2 phiên bản đầy đủ** trong cùng một kho
 | **Truyền File 2 ngăn + Chat trực tiếp kiểu UltraViewer** | Có (`FileTransferWindow`, `Ctrl+F`) | Có (`FileTransferTab` 2 ngăn + Hàng đợi + Chat) |
 | **Kiểm tra toàn vẹn SHA-256 & Tự nối tiếp file dở (`.pocketdeck.part`)** | Có (khối `256 KiB`) | Có (khối `256 KiB`) |
 | **Kết nối qua USB / Wireless Debugging không cần cài app trước** | Có (`ADB` + `scrcpy-server` v5.0.1) | Hỗ trợ nhận lệnh từ Windows |
-| **Cài APK sang điện thoại 1 chạm qua cáp USB** | Có (`SetupWizard` nhúng sẵn APK) | File APK dựng sẵn tại [`dist-apk/PocketDeck-release.apk`](dist-apk/PocketDeck-release.apk) |
+| **Cài APK sang điện thoại 1 chạm qua cáp USB** | Có (`SetupWizard` nhúng sẵn APK) | File APK dựng sẵn tại [Bản phát hành](https://github.com/HienPhuong99/PocketDeck/releases/latest) |
 | **Đầu nhận phản chiếu iPhone / iPad (AirPlay Receiver + FairPlay SAP)** | Đã có trên [PocketPane](https://github.com/HienPhuong99/pocketpane) | **Có sẵn ngay trên Android!** (`AirPlayReceiver` + `PlayFair.kt`) |
 | **Cổng Web QR + PIN truyền file nhanh với iPhone / Trình duyệt** | — | Có (`WebFilePortal` HTTP LAN + mã PIN 4 số) |
 | **Quay video màn hình `.mp4` (Fragmented MP4 an toàn) & Chụp ảnh `.png`** | Có (`Recorder` tự tách file khi xoay màn hình) | — |
@@ -58,8 +58,8 @@ flowchart LR
 ## Bắt đầu nhanh
 
 ### 1. Cài đặt lên điện thoại / máy tính bảng / Android TV
-- File cài đặt đã được biên dịch và ký sẵn tại: **[`dist-apk/PocketDeck-release.apk`](dist-apk/PocketDeck-release.apk)** (~13.7 MB, đã ký bằng khoá release, Android 8.0+ / API 26+).
-- **Lưu ý:** bản dựng sẵn này dùng giao thức DeckLink v1 nên **không kết nối được** với bản Windows hiện tại (v2). Cho tới khi có bản phát hành mới, hãy tự build bằng `build-android.bat`.
+- Tải file `.apk` ở trang **[Bản phát hành](https://github.com/HienPhuong99/PocketDeck/releases/latest)** (Android 8.0 trở lên). Bản Windows đóng gói sẵn (`.zip`) cũng ở đó: giải nén rồi mở `PocketDeck.exe`.
+- **Lưu ý:** đừng dùng file cũ `dist-apk/PocketDeck-release.apk` (1.1.0): nó dùng giao thức DeckLink v1 nên **không kết nối được** với bản Windows hiện tại. Đang cài bản đó thì gỡ ra trước, vì chữ ký khác nhau.
 - Chép file `.apk` sang điện thoại để cài đặt, **hoặc** cắm cáp USB vào máy tính và bấm **Trợ lý Cài đặt APK 1 chạm** ngay trong ứng dụng Windows.
 
 ### 2. Chạy PocketDeck trên Windows
