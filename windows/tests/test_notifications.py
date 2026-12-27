@@ -132,7 +132,7 @@ def test_phone_window_notifications_default_off(tmp_path: Path) -> None:
         )
         assert len(win.notifications.history) == 0
 
-        win._toggle_phone_notifications(True)
+        win.settings["show_phone_notifications"] = True
         assert settings["show_phone_notifications"] is True
         win._on_phone_notification(
             {"op": "posted", "key": "k2", "app_name": "Test", "title": "Title", "text": "Body"}

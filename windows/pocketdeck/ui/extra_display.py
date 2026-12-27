@@ -37,7 +37,7 @@ from ..adb.stream import (
 from ..config import default_media_dirs
 from ..lang import t
 from ..media.video import VideoDecoder, save_frame_png
-from .theme import APP_QSS
+from .theme import APP_QSS, INK
 
 VIRTUAL_DISPLAY_PRESETS = (
     ("Dọc 1080×1920 (320 dpi)", "1080x1920/320"),
@@ -190,7 +190,7 @@ class _VideoCanvas(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#0b1120"))
+        p.fillRect(self.rect(), QColor(INK))
         if self._qimage is not None:
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             p.drawImage(self._image_rect(), self._qimage)

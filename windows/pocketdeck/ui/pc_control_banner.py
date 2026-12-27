@@ -8,11 +8,13 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
 
 from ..lang import t
+from .theme import APP_QSS, CLAY
 
 
 def ask_pc_control_consent(parent: QWidget | None, peer_name: str, peer_id: str, remote_ip: str) -> bool:
     """Ask the PC user before sharing the PC screen or allowing input. Default button is Deny."""
     box = QMessageBox(parent)
+    box.setStyleSheet(APP_QSS)
     box.setWindowTitle(t("Yêu cầu điều khiển PC"))
     box.setIcon(QMessageBox.Icon.Warning)
     box.setTextFormat(Qt.TextFormat.PlainText)  # the name comes from the other device
@@ -44,14 +46,14 @@ class PcControlBanner(QWidget):
             | Qt.WindowType.Tool
         )
         self.setStyleSheet(
-            "QWidget { background: #991b1b; border: 2px solid #fca5a5; border-radius: 10px; }"
+            f"QWidget {{ background: {CLAY}; border-radius: 10px; }}"
             "QLabel { color: #ffffff; font-weight: bold; font-size: 13px; border: none; }"
-            "QPushButton { background: #ffffff; color: #991b1b; font-weight: bold; "
+            f"QPushButton {{ background: #ffffff; color: {CLAY}; font-weight: bold; "
             "border: none; border-radius: 6px; padding: 6px 12px; }"
-            "QPushButton:hover { background: #fee2e2; }"
+            "QPushButton:hover { background: #F0EEE6; }"
         )
 
-        self.label = QLabel(t("🔴 Đang bị điều khiển bởi: {}").format(peer_name or "Thiết bị"))
+        self.label = QLabel(t("Đang bị điều khiển bởi: {}").format(peer_name or "Thiết bị"))
         self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.stop_btn = QPushButton(t("Ngắt điều khiển ngay"))
         self.stop_btn.clicked.connect(self._trigger_stop)

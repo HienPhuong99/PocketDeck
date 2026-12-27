@@ -105,7 +105,7 @@ class AppLauncherDialog(QDialog):
 
         url_candidate = normalize_url(text) if text.strip() else self._clipboard_url()
         if url_candidate:
-            item = QListWidgetItem(f"🌐 Mở {url_candidate}")
+            item = QListWidgetItem(f"Mở {url_candidate}")
             item.setToolTip(url_candidate)
             item.setData(Qt.ItemDataRole.UserRole, ("open_url", url_candidate, ""))
             self.list.addItem(item)

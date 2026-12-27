@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
 from . import APP_NAME, __version__, lang
@@ -73,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
+    app.setFont(QFont("Segoe UI", 9))
     app.setWindowIcon(make_app_icon())
     app.setQuitOnLastWindowClosed(not bool(args.tray))
 

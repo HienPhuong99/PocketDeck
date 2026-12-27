@@ -56,7 +56,7 @@ class ConnectDialog(QDialog):
         self._scanning = False
         self._closed = False
 
-        self.setWindowTitle(t("Kết nối PocketDeck — Điều khiển & Truyền File"))
+        self.setWindowTitle(t("Kết nối"))
         self.setMinimumWidth(680)
         self.setStyleSheet(APP_QSS)
         self._scan_ready.connect(self._populate_discovered)
@@ -69,7 +69,7 @@ class ConnectDialog(QDialog):
         cards_row.setSpacing(12)
 
         # --- Left Card: Allow Remote Control ---
-        my_box = QGroupBox(t("Cho phép điều khiển / nhận file"))
+        my_box = QGroupBox(t("Máy này"))
         my_layout = QVBoxLayout(my_box)
         my_layout.setSpacing(8)
 
@@ -109,7 +109,7 @@ class ConnectDialog(QDialog):
         self._update_lan_label()
 
         # --- Right Card: Connect to Partner ---
-        peer_box = QGroupBox(t("Điều khiển / Truyền file tới Đối tác"))
+        peer_box = QGroupBox(t("Kết nối tới máy khác"))
         peer_form = QFormLayout(peer_box)
         peer_form.setSpacing(10)
 
@@ -117,7 +117,7 @@ class ConnectDialog(QDialog):
         self.target_combo.setEditable(True)
         self.target_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         if self.target_combo.lineEdit() is not None:
-            self.target_combo.lineEdit().setPlaceholderText(t("Nhập ID 9 số (vd: 482 910 375) hoặc IP:Cổng"))
+            self.target_combo.lineEdit().setPlaceholderText(t("ID 9 số hoặc địa chỉ IP"))
         for rec in self.settings.get("recent_partners") or []:
             rid = str(rec.get("id") or "")
             rname = str(rec.get("name") or "")
@@ -128,17 +128,17 @@ class ConnectDialog(QDialog):
         peer_form.addRow(t("ID đối tác:"), self.target_combo)
 
         self.pw_edit = QLineEdit()
-        self.pw_edit.setPlaceholderText(t("Nhập mật khẩu 6 số hiển thị trên điện thoại"))
+        self.pw_edit.setPlaceholderText(t("6 số trên máy kia"))
         self.pw_edit.returnPressed.connect(self._connect_partner_clicked)
         peer_form.addRow(t("Mật khẩu:"), self.pw_edit)
 
-        self.rad_mirror = QRadioButton(t("Chiếu màn hình & Điều khiển từ xa"))
-        self.rad_files = QRadioButton(t("Mở ngay cửa sổ Truyền File 2 chiều (kiểu UltraViewer)"))
+        self.rad_mirror = QRadioButton(t("Chiếu màn hình và điều khiển"))
+        self.rad_files = QRadioButton(t("Mở cửa sổ truyền file"))
         self.rad_mirror.setChecked(True)
         peer_form.addRow("", self.rad_mirror)
         peer_form.addRow("", self.rad_files)
 
-        self.btn_connect = QPushButton(t("Kết nối tới đối tác  →"))
+        self.btn_connect = QPushButton(t("Kết nối"))
         self.btn_connect.setObjectName("PrimaryBtn")
         self.btn_connect.clicked.connect(self._connect_partner_clicked)
         peer_form.addRow("", self.btn_connect)
@@ -148,7 +148,7 @@ class ConnectDialog(QDialog):
         root.addLayout(cards_row)
 
         # --- Bottom Box: Auto-Discovered LAN & USB ADB Devices ---
-        disc_box = QGroupBox(t("Thiết bị phát hiện tự động trong mạng Wi-Fi & Cáp USB (ADB)"))
+        disc_box = QGroupBox(t("Thiết bị tìm thấy"))
         disc_layout = QVBoxLayout(disc_box)
 
         self.peer_list = QListWidget()
@@ -163,7 +163,7 @@ class ConnectDialog(QDialog):
         self.btn_use_selected = QPushButton(t("Kết nối thiết bị đang chọn"))
         self.btn_use_selected.clicked.connect(self._connect_selected_item)
 
-        btn_wizard = QPushButton(t("Hướng dẫn USB / Cài PocketDeck.apk..."))
+        btn_wizard = QPushButton(t("Cài app và nối cáp..."))
         btn_wizard.clicked.connect(self._open_wizard)
 
         btn_close = QPushButton(t("Đóng"))
@@ -258,7 +258,7 @@ class ConnectDialog(QDialog):
         for p in lan_peers:
             plat = "Android" if "android" in p.platform.lower() else "Windows"
             item = QListWidgetItem(
-                f"📶 [{plat} DeckLink]  {p.name}   —   ID: {p.formatted_id}   ({p.host}:{p.port})"
+                f"[{plat} DeckLink]  {p.name}   —   ID: {p.formatted_id}   ({p.host}:{p.port})"
             )
             item.setData(Qt.ItemDataRole.UserRole, ("decklink", f"{p.host}:{p.port}", p.formatted_id))
             self.peer_list.addItem(item)
@@ -266,9 +266,9 @@ class ConnectDialog(QDialog):
         for d in adb_devs:
             mode = "Wi-Fi ADB" if d.is_wireless else "Cáp USB ADB"
             if d.state == "device":
-                label = f"🔌 [{mode}]  {d.display_name}   —   Sẵn sàng (Kết nối trực tiếp không cần mật khẩu)"
+                label = f"[{mode}]  {d.display_name}   —   Sẵn sàng (Kết nối trực tiếp không cần mật khẩu)"
             else:
-                label = f"⚠️ [{mode}]  {d.display_name}   —   Trạng thái: {d.state} (Hãy bấm Cho phép trên điện thoại)"
+                label = f"[{mode}]  {d.display_name}   —   Trạng thái: {d.state} (Hãy bấm Cho phép trên điện thoại)"
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, ("adb", d.serial, d.state))
             self.peer_list.addItem(item)

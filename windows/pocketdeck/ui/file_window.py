@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from ..lang import t
 from ..protocol.file_transfer import DirListing, FileSystemProvider, FsEntry, FsRoot, TransferProgress
-from .theme import APP_QSS, format_bytes, format_eta, format_speed
+from .theme import CLAY, INK, MUTED, APP_QSS, format_bytes, format_eta, format_speed
 
 AsyncSubmitFn = Callable[[Coroutine[Any, Any, Any]], Any]
 
@@ -84,7 +84,7 @@ class _FsPaneWidget(QGroupBox):
 
         # Row 2: Up + Path bar + Refresh
         nav_row = QHBoxLayout()
-        self.btn_up = QPushButton(t("⬆ Lên"))
+        self.btn_up = QPushButton(t("Lên"))
         self.btn_up.clicked.connect(self.go_up)
         self.path_edit = QLineEdit(initial_path)
         self.path_edit.setPlaceholderText("Đường dẫn thư mục...")
@@ -210,7 +210,7 @@ class _FsPaneWidget(QGroupBox):
         filtered = [e for e in self._all_entries if not needle or needle in e.name.lower()]
         self.table.setRowCount(len(filtered))
         for row, entry in enumerate(filtered):
-            icon = "📁 " if entry.is_dir else "📄 "
+            icon = "" if entry.is_dir else ""
             name_item = QTableWidgetItem(f"{icon}{entry.name}")
             name_item.setData(Qt.ItemDataRole.UserRole, entry)
 
@@ -347,7 +347,7 @@ class FileTransferWindow(QDialog):
         self._xfer_by_id: dict[str, TransferProgress] = {}
         self._refreshed_completed: set[str] = set()
 
-        self.setWindowTitle(t("Truyền File & Chat kiểu UltraViewer — {}").format(peer_label))
+        self.setWindowTitle(t("Truyền file — {}").format(peer_label))
         self.resize(1120, 720)
         self.setStyleSheet(APP_QSS)
 
@@ -366,14 +366,14 @@ class FileTransferWindow(QDialog):
         panes_row.setSpacing(10)
 
         self.local_pane = _FsPaneWidget(
-            t("💻 Máy tính của bạn (Windows)"),
+            t("Máy tính này"),
             provider=local_fs,
             submit_coro=submit_coro,
             initial_path=initial_local_dir,
             accept_external_drop=False,
         )
         self.remote_pane = _FsPaneWidget(
-            t("📱 Thiết bị đối tác ({})").format(peer_label),
+            peer_label,
             provider=remote_fs,
             submit_coro=submit_coro,
             initial_path=initial_remote_dir,
@@ -414,7 +414,7 @@ class FileTransferWindow(QDialog):
         # --- Bottom Area: Transfer Queue (Left) + Live Chat (Right) ---
         bottom_split = QSplitter(Qt.Orientation.Horizontal)
 
-        queue_box = QGroupBox("Hàng đợi Truyền File (256 KB/chunk • Kiểm tra SHA-256 • Tự động Resume)")
+        queue_box = QGroupBox("Đang truyền")
         queue_layout = QVBoxLayout(queue_box)
 
         self.queue_table = QTableWidget(0, 7)
@@ -454,7 +454,7 @@ class FileTransferWindow(QDialog):
         q_btns.addWidget(btn_clear_done)
         queue_layout.addLayout(q_btns)
 
-        chat_box = QGroupBox(t("Trò chuyện nhanh (Chat)"))
+        chat_box = QGroupBox(t("Trò chuyện"))
         chat_layout = QVBoxLayout(chat_box)
         self.chat_log = QTextEdit()
         self.chat_log.setReadOnly(True)
@@ -611,16 +611,16 @@ class FileTransferWindow(QDialog):
             try:
                 await self._send_chat_fn(txt)  # type: ignore[misc]
             except Exception as exc:
-                self.chat_signal.emit("⚠", f"Không gửi được: {txt} ({exc})", True)
+                self.chat_signal.emit("", f"Không gửi được: {txt} ({exc})", True)
 
         self._submit(_send())
 
     def _append_chat_line(self, sender: str, text: str, is_self: bool) -> None:
         stamp = datetime.datetime.now().strftime("%H:%M:%S")
-        color = "#60a5fa" if is_self else "#34d399"
+        color = CLAY if is_self else INK
         safe_sender = sender.replace("<", "&lt;").replace(">", "&gt;")
         safe_text = text.replace("<", "&lt;").replace(">", "&gt;")
         self.chat_log.append(
-            f'<span style="color:#64748b;">[{stamp}]</span> '
+            f'<span style="color:{MUTED};">[{stamp}]</span> '
             f'<b style="color:{color};">{safe_sender}:</b> {safe_text}'
         )
