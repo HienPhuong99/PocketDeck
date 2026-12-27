@@ -211,6 +211,9 @@ class AsyncBackend:
         self._redial: Callable[[], Coroutine[Any, Any, bool]] | None = None  # how to reach the last phone again
         self._redial_task: asyncio.Task[None] | None = None
 
+        self.adb.wifi_addrs = dict(settings.get("wifi_adb") or {})
+        self.adb.on_wifi_addr = self._save_wifi_addrs
+
         self._thread = threading.Thread(target=self._run_loop, name="pocketdeck-async-loop", daemon=True)
         self._thread.start()
         self._ready_evt.wait(timeout=5.0)
@@ -252,6 +255,8 @@ class AsyncBackend:
             visible=bool(self.settings.get("visible_on_lan", True)),
         )
         self.discovery.start()
+        if self.adb.wifi_addrs:
+            threading.Thread(target=self._reach_wifi_phones, name="pocketdeck-adb-wifi", daemon=True).start()
 
     async def _cleanup(self) -> None:
         await self.disconnect_active()
@@ -438,17 +443,33 @@ class AsyncBackend:
             self.bridge.disconnected.emit(str(exc))
             return False
 
-    async def _redial_adb(self, serial: str) -> bool:
-        if ":" in serial:
+    def _save_wifi_addrs(self) -> None:
+        self.settings["wifi_adb"] = dict(self.adb.wifi_addrs)
+        self.settings.save()
+
+    def _reach_wifi_phones(self) -> None:
+        """Puts the phones that the user once switched to Wi-Fi back on the device list."""
+        for addr in list(self.adb.wifi_addrs.values()):
             try:
-                await asyncio.to_thread(self.adb.connect_wireless, serial)
-            except Exception:
-                return False
-        devices = await asyncio.to_thread(self.adb.list_devices)
-        if not any(d.serial == serial and d.state == "device" for d in devices):
-            return False
-        await self.connect_adb_async(serial)
-        return True
+                self.adb.connect_wireless(addr)
+            except Exception as exc:
+                log.debug("No ADB at %s: %s", addr, exc)
+
+    async def _redial_adb(self, serial: str) -> bool:
+        async def ready(name: str) -> bool:
+            if ":" in name:
+                try:
+                    await asyncio.to_thread(self.adb.connect_wireless, name)
+                except Exception:
+                    return False
+            devices = await asyncio.to_thread(self.adb.list_devices)
+            return any(d.serial == name and d.state == "device" for d in devices)
+
+        for name in (serial, self.adb.wifi_addrs.get(serial)):  # the cable first, then Wi-Fi
+            if name and await ready(name):
+                await self.connect_adb_async(name)
+                return True
+        return False
 
     async def connect_adb_async(self, serial: str, open_files: bool = False) -> None:
         await self.disconnect_active()

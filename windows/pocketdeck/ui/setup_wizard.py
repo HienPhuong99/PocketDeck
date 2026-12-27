@@ -234,11 +234,12 @@ class SetupWizardDialog(QDialog):
         serial = usb_devs[0].serial
 
         def _switch() -> str:
-            ip = self.adb.device_wlan_ip(serial)
-            self.adb.enable_tcpip(serial, 5555)
-            if ip:
-                self.adb.connect_wireless(f"{ip}:5555")
-                return f"Đã bật kết nối không dây tại {ip}:5555! Bạn có thể rút cáp USB ngay bây giờ."
+            addr = self.adb.switch_to_wifi(serial)
+            if addr:
+                return (
+                    f"Đã bật kết nối không dây tại {addr}! Bạn có thể rút cáp USB ngay bây giờ.\n"
+                    "Từ lần sau PocketDeck tự nối qua Wi-Fi, đến khi điện thoại khởi động lại."
+                )
             return "Đã bật cổng TCP 5555 trên điện thoại. Hãy nhập IP Wi-Fi của máy để kết nối."
 
         self._run_bg("Đang chuyển sang kết nối Wi-Fi...", _switch)

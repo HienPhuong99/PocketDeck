@@ -200,6 +200,7 @@ EN: dict[str, str] = {
     "Kích thước màn hình phụ:": "Virtual display size:",
     "Mở màn hình phụ": "Open Virtual Display",
     "— Màn hình phụ trống —": "— Blank Virtual Display —",
+    "Xoay hình": "Rotate Picture",
     "Đổi camera trước / sau": "Switch Front / Rear Camera",
     "Chụp ảnh": "Snapshot",
     # G6 PC Control Banner & Consent

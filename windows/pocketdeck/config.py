@@ -97,6 +97,7 @@ class Settings:
         "ed25519_seed": "",
         "recent_partners": [],
         "recent_apps": [],
+        "wifi_adb": {},
     }
 
     def __init__(self, path: Path | None = None, local_mode: bool = False):

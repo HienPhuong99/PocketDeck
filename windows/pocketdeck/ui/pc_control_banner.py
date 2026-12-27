@@ -15,6 +15,7 @@ def ask_pc_control_consent(parent: QWidget | None, peer_name: str, peer_id: str,
     box = QMessageBox(parent)
     box.setWindowTitle(t("Yêu cầu điều khiển PC"))
     box.setIcon(QMessageBox.Icon.Warning)
+    box.setTextFormat(Qt.TextFormat.PlainText)  # the name comes from the other device
     box.setText(
         t("{} (ID: {}, IP: {}) muốn xem màn hình và điều khiển PC này.\nBạn có cho phép không?").format(
             peer_name or "Thiết bị",
@@ -51,6 +52,7 @@ class PcControlBanner(QWidget):
         )
 
         self.label = QLabel(t("🔴 Đang bị điều khiển bởi: {}").format(peer_name or "Thiết bị"))
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.stop_btn = QPushButton(t("Ngắt điều khiển ngay"))
         self.stop_btn.clicked.connect(self._trigger_stop)
 

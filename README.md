@@ -100,6 +100,7 @@ test-all.bat
 | **Chuột phải** hoặc nút Back bên hông / **Chuột giữa** | Nút **Quay lại (Back)** / **Màn hình chính (Home)** |
 | **Nút `≡` trên thanh công cụ**, hoặc chuột phải ngoài vùng hình | Mở menu |
 | **Gõ bàn phím trực tiếp** | Nhập chữ (hỗ trợ đầy đủ Tiếng Việt Unicode) sang ô nhập trên Android |
+| **`Ctrl + O`** | Tìm và mở ứng dụng hoặc liên kết trên điện thoại (chế độ ADB) |
 | **`Ctrl + F`** | Mở cửa sổ **Truyền File 2 ngăn & Chat kiểu UltraViewer** |
 | **`Ctrl + K`** | Mở bảng **Kết nối Đối tác** (ID + Mật khẩu / ADB / Quét mạng LAN) |
 | **`Ctrl + S`** | Chụp ảnh màn hình điện thoại ra `.png` |
@@ -112,6 +113,22 @@ test-all.bat
 | **`Ctrl + ↑ / ↓`** | Tăng / giảm âm lượng điện thoại (lần bấm đầu có thể chỉ hiện thanh âm lượng) |
 
 Mất kết nối giữa chừng thì PocketDeck tự nối lại trong khoảng 2 phút rưỡi. Nếu bạn chủ động ngắt ở một trong hai máy thì không.
+
+## Thêm trong menu (chuột phải ngoài vùng hình, hoặc nút `≡`)
+
+| Tính năng | Cần gì |
+| :--- | :--- |
+| Chép ảnh, video mới từ điện thoại về PC, bỏ qua ảnh đã chép; không sửa hay xoá gì trên điện thoại | ADB |
+| Mở ứng dụng trong màn hình phụ riêng trên PC | ADB |
+| Xem camera trước, sau của điện thoại trên PC, xoay và chụp hình | ADB, Android 12 trở lên |
+| Tắt màn hình điện thoại mà vẫn chiếu | ADB |
+| Hiện thông báo của điện thoại trên PC (mặc định tắt, bật ở cả hai máy) | App trên điện thoại |
+| Xem và điều khiển PC từ điện thoại (mặc định tắt; PC hỏi mỗi lần, luôn có thanh đỏ và nút ngắt) | App trên điện thoại |
+| Giao diện Tiếng Việt / English | *Cài đặt* |
+
+Cắm cáp một lần, mở *Trợ lý Cài đặt* và chuyển sang Wi-Fi: từ đó rút cáp thì PocketDeck tự nối tiếp qua Wi-Fi, mở lại ứng dụng cũng vậy, cho tới khi điện thoại khởi động lại. Trong thời gian đó cổng ADB 5555 của điện thoại mở trong mạng Wi-Fi, chỉ máy tính bạn đã *Cho phép gỡ lỗi* mới dùng được.
+
+Trên Android 10 trở xuống, phím Enter gõ từ PC qua app chỉ xuống dòng được ở ô nhiều dòng; ở ô tìm kiếm hay ô mật khẩu hãy bấm nút trên màn hình.
 
 ## Cho AI điều khiển điện thoại (MCP)
 

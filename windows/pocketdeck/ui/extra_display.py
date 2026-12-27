@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+import av
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -240,6 +241,8 @@ class ExtraDisplayWindow(QWidget):
     ):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setObjectName("RootSurface")
         self.setStyleSheet(APP_QSS)
         self.adb = adb
         self.serial = serial
@@ -252,6 +255,7 @@ class ExtraDisplayWindow(QWidget):
         self.max_fps = max_fps
         self.bitrate_bps = bitrate_bps
         self._closed = False
+        self._turns = 0  # quarter turns: the camera picture lies on its side when the phone stands upright
         self.session: ScrcpySession | None = None
 
         self.setWindowTitle(title)
@@ -281,6 +285,9 @@ class ExtraDisplayWindow(QWidget):
             self.switch_btn = QPushButton(t("Đổi camera trước / sau"))
             self.switch_btn.clicked.connect(self._switch_camera)
             bar.addWidget(self.switch_btn)
+            turn_btn = QPushButton(t("Xoay hình"))
+            turn_btn.clicked.connect(self._turn_picture)
+            bar.addWidget(turn_btn)
 
         shot_btn = QPushButton(t("Chụp ảnh"))
         shot_btn.clicked.connect(self.save_snapshot)
@@ -298,7 +305,16 @@ class ExtraDisplayWindow(QWidget):
 
         self._start_stream()
 
+    def _turn_picture(self) -> None:
+        self._turns = (self._turns + 1) % 4
+
+    def _turned(self, arr: np.ndarray) -> np.ndarray:
+        return np.ascontiguousarray(np.rot90(arr, -self._turns)) if self._turns else arr
+
     def _on_frame(self, arr: np.ndarray | None, w: int, h: int) -> None:
+        if arr is not None and self._turns:
+            arr = self._turned(arr)
+            h, w = arr.shape[:2]
         self.canvas.set_frame(arr, w, h)
         if w > 0 and h > 0:
             self.status_lbl.setText(f"Đang phát {w}×{h} • {self.serial}")
@@ -373,6 +389,8 @@ class ExtraDisplayWindow(QWidget):
         pics_dir, _ = default_media_dirs()
         prefix = "PocketDeck-Camera" if self.mode == "camera" else "PocketDeck-Display"
         out = pics_dir / f"{prefix} {time.strftime('%Y-%m-%d %H-%M-%S')}.png"
+        if self._turns:
+            frame = av.VideoFrame.from_ndarray(self._turned(frame.to_ndarray(format="rgb24")), format="rgb24")
         save_frame_png(frame, out)
         self.status_lbl.setText(f"Đã lưu ảnh: {out.name}")
         return out

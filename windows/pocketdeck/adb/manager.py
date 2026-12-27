@@ -6,8 +6,10 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from ..config import default_data_dir
 
@@ -139,6 +141,8 @@ class AdbManager:
         found_adb, found_srv = find_adb_and_scrcpy()
         self.adb_path = adb_path or found_adb
         self.scrcpy_server_path = scrcpy_server_path or found_srv
+        self.wifi_addrs: dict[str, str] = {}  # USB serial -> ip:port, for phones switched to Wi-Fi by the user
+        self.on_wifi_addr: Callable[[], None] | None = None  # called when wifi_addrs changes
 
     @property
     def available(self) -> bool:
@@ -194,6 +198,26 @@ class AdbManager:
     def enable_tcpip(self, serial: str, port: int = 5555) -> str:
         proc = self.run(["tcpip", str(port)], serial=serial, timeout=10.0, check=True)
         return proc.stdout.decode("utf-8", "replace").strip()
+
+    def switch_to_wifi(self, serial: str, port: int = 5555) -> str:
+        """Opens ADB over Wi-Fi on a phone on the cable and connects. Returns ip:port, or "" without Wi-Fi."""
+        ip = self.device_wlan_ip(serial)
+        self.enable_tcpip(serial, port)
+        if not ip:
+            return ""
+        addr = f"{ip}:{port}"
+        for left in range(4, -1, -1):  # adbd restarts now and refuses connections for a moment
+            time.sleep(1.0)
+            try:
+                self.connect_wireless(addr)
+                break
+            except (RuntimeError, subprocess.TimeoutExpired):
+                if not left:
+                    raise
+        self.wifi_addrs[serial] = addr
+        if self.on_wifi_addr is not None:
+            self.on_wifi_addr()
+        return addr
 
     def device_wlan_ip(self, serial: str) -> str:
         proc = self.run(["shell", "ip", "-f", "inet", "addr", "show", "wlan0"], serial=serial, timeout=6.0, check=False)
